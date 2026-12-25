@@ -8,7 +8,7 @@ requires-python = ">=3.12"
 package = false                      # the root is a workspace, not an installable package
 
 [tool.uv.workspace]
-members = ["packages/*", "services/*"]
+members = ["packages/*", "services/*", "evals"]
 
 [dependency-groups]
 dev = [
@@ -37,7 +37,7 @@ plugins = ["pydantic.mypy"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 addopts = "--import-mode=importlib -q"
-testpaths = ["packages", "services"]
+testpaths = ["packages", "services", "evals"]
 filterwarnings = [
   "error",
   "ignore:Using `httpx` with `starlette.testclient` is deprecated",

@@ -10,6 +10,7 @@ resolution-markers = [
 members = [
     "sahayak",
     "sahayak-core",
+    "sahayak-evals",
     "voice-gateway",
 ]
 
@@ -944,6 +945,17 @@ requires-dist = [
     { name = "pydantic-settings", specifier = ">=2.4" },
     { name = "structlog", specifier = ">=24.4" },
 ]
+
+[[package]]
+name = "sahayak-evals"
+version = "0.1.0"
+source = { editable = "evals" }
+dependencies = [
+    { name = "voice-gateway" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "voice-gateway", editable = "services/voice-gateway" }]
 
 [[package]]
 name = "sortedcontainers"

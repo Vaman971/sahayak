@@ -1,6 +1,6 @@
-.PHONY: install fmt lint typecheck test check run client infra-up infra-down
+.PHONY: install fmt lint typecheck test check run client infra-up infra-down eval-vad
 
-SRC := packages/core/src services/voice-gateway/src
+SRC := packages/core/src services/voice-gateway/src evals/src
 
 install:
 	uv sync --all-packages
@@ -19,6 +19,9 @@ typecheck:
 
 test:
 	uv run pytest
+
+eval-vad:
+	uv run python -m sahayak_evals.vad data/vad $(ARGS)
 
 check: lint typecheck test
 
