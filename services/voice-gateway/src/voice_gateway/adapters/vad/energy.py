@@ -7,7 +7,7 @@ SEGMENT_CONFIG = SegmenterConfig()
 
 
 class EnergyClassifier:
-    """Baseline: fixed dBFS threshold, mapped to a soft 0..1 score witha sigmoid."""
+    """Baseline: fixed dBFS threshold, mapped to a soft 0..1 score with a sigmoid."""
 
     def __init__(self, threshold_dbfs: float = -35.0, softness_db: float = 3.0) -> None:
         self._threshold = threshold_dbfs
