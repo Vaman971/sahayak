@@ -8,7 +8,7 @@ requires-python = ">=3.12"
 package = false                      # the root is a workspace, not an installable package
 
 [tool.uv.workspace]
-members = ["packages/*", "services/*"]
+members = ["packages/*", "services/*", "evals"]
 
 [dependency-groups]
 dev = [
@@ -18,6 +18,7 @@ dev = [
   "ruff>=0.6",
   "mypy>=1.11",
   "pre-commit>=3.8",
+  "hypothesis>=6.169.1",
 ]
 
 [tool.ruff]
@@ -32,8 +33,16 @@ python_version = "3.12"
 strict = true
 plugins = ["pydantic.mypy"]
 
+[[tool.mypy.overrides]]
+module = "onnxruntime.*"
+ignore_missing_imports = true
+
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 addopts = "--import-mode=importlib -q"
-testpaths = ["packages", "services"]
+testpaths = ["packages", "services", "evals"]
+filterwarnings = [
+  "error",
+  "ignore:Using `httpx` with `starlette.testclient` is deprecated",
+]

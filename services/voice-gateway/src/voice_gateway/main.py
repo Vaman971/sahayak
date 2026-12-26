@@ -1,14 +1,16 @@
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 
-import structlog
+import httpx
 from fastapi import FastAPI
 from sahayak_core.config import get_settings
-from sahayak_core.logging import configure_logging
+from sahayak_core.logging import configure_logging, get_logger
 
+from voice_gateway.api.calls import router as calls_router
 from voice_gateway.api.health import router as health_router
+from voice_gateway.pipeline import build_pipeline
 
-log = structlog.get_logger()
+log = get_logger()
 
 
 def create_app() -> FastAPI:
@@ -17,12 +19,17 @@ def create_app() -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
-        log.info("gateway.startup", env=settings.env)
-        # Later: open Redis pool, warn Sarvam connections, load VAD model
-        yield
+        async with httpx.AsyncClient(timeout=httpx.Timeout(15.0, connect=5.0)) as http:
+            # Later: open Redis pool, warn Sarvam connections, load VAD model
+            app.state.pipeline = build_pipeline(settings, http)
+            app.state.pipeline.vad()  # load the model now, not on the first call
+            log.info("gateway.startup", env=settings.env)
+            yield
         log.info("gataeway.shutdown")
         # Later: drain active calls, close pools
 
     app = FastAPI(title="Sahayak Voice Gateway", version="0.1.0", lifespan=lifespan)
     app.include_router(health_router)
+    app.include_router(calls_router)
+
     return app
