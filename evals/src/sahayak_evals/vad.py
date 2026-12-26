@@ -7,6 +7,7 @@ from pathlib import Path
 
 from voice_gateway.adapters.vad.energy import energy_vad
 from voice_gateway.adapters.vad.segmenter import SegmenterConfig, SegmentingVAD
+from voice_gateway.adapters.vad.silero import silero_vad
 from voice_gateway.ports.vad import VadEvent
 
 from sahayak_evals.labels import (
@@ -22,10 +23,13 @@ RESULTS_DIR = Path("evals/results/vad")
 
 
 def build_vad(args: argparse.Namespace) -> SegmentingVAD:
-    config = SegmenterConfig(end_frames=args.end_frames)
-    if args.classifier == "energy":
-        return energy_vad(args.threshold, config)
-    raise ValueError(f"unknown classifier {args.classifier}")
+    if args.classifier == "silero":
+        return silero_vad(
+            SegmenterConfig(
+                on_threshold=args.on, off_threshold=args.on - 0.15, end_frames=args.end_frames
+            )
+        )
+    return energy_vad(args.threshold, SegmenterConfig(end_frames=args.end_frames))
 
 
 def run_clip(wav: Path, args: argparse.Namespace) -> dict[str, object]:
@@ -73,7 +77,8 @@ def run_clip(wav: Path, args: argparse.Namespace) -> dict[str, object]:
 def main() -> None:
     p = argparse.ArgumentParser(description="Evaluate a VAD agaist hand-labelled clips")
     p.add_argument("data_dir", type=Path)
-    p.add_argument("--classifier", default="energy", choices=["energy"])
+    p.add_argument("--classifier", default="energy", choices=["energy", "silero"])
+    p.add_argument("--on", type=float, default=0.5, help="silero start threshold")
     p.add_argument("--threshold", type=float, default=-35.0)
     p.add_argument("--end-frames", type=int, default=25)
     p.add_argument("--name", default=None, help="label for this run in the results file")

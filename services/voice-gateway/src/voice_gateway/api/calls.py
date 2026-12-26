@@ -9,10 +9,6 @@ from pydantic import BaseModel, ValidationError
 from sahayak_core.config import Settings, get_settings
 from sahayak_core.logging import get_logger
 
-from voice_gateway.adapters.fakes.asr import ScriptedASR
-from voice_gateway.adapters.fakes.llm import FakeLLM
-from voice_gateway.adapters.fakes.tts import ToneTTS
-from voice_gateway.adapters.vad.energy import energy_vad
 from voice_gateway.api.protocol import (
     CLIENT_MSG,
     ErrorMsg,
@@ -28,6 +24,8 @@ from voice_gateway.audio.format import PCM16_16K_MONO
 from voice_gateway.audio.framing import FrameAssembler
 from voice_gateway.audio.meter import LevelMeter
 from voice_gateway.audio.recorder import WavRecorder
+from voice_gateway.pipeline import Pipeline
+from voice_gateway.prompts import travel_prompt
 from voice_gateway.session.orchestrator import CallSession, SessionConfig
 
 router = APIRouter()
@@ -149,15 +147,16 @@ async def _run_echo(ws: WebSocket, client: WebSocketClient, tap: _InboundTap) ->
 async def _run_agent(
     ws: WebSocket, client: WebSocketClient, tap: _InboundTap, call_id: str
 ) -> bool:
-    vad = energy_vad()
+    pipeline: Pipeline = ws.app.state.pipeline
+    vad = pipeline.vad()
     session = CallSession(
         call_id=call_id,
         client=client,
         vad=vad,
-        asr=ScriptedASR(),
-        llm=FakeLLM(),
-        tts=ToneTTS(),
-        config=SessionConfig(endpoint_ms=vad.end_handover_ms),
+        asr=pipeline.asr(),
+        llm=pipeline.llm(),
+        tts=pipeline.tts(),
+        config=SessionConfig(system_prompt=travel_prompt(), endpoint_ms=vad.end_handover_ms),
     )
 
     stopped = False

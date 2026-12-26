@@ -20,6 +20,10 @@ class Settings(BaseSettings):
     sarvam_api_key: SecretStr | None = None
     redis_url: str = "redis://localhost:6379/0"
     database_url: str = "postgresql+asyncpg://sahayak:sahayak@localhost:5432/sahayak"
+    pipeline: Literal["fakes", "sarvam"] = "fakes"
+    asr_language: str = "hi-IN"
+    tts_language: str = "hi-IN"
+    tts_speaker: str = "shubh_enhi_companion"
 
 
 @lru_cache
