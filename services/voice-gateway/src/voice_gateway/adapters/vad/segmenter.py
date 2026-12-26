@@ -10,7 +10,8 @@ class SegmenterConfig:
     off_threshold: float = 0.35  # score below which a frame counts towards ending it
     start_frames: int = 3  # 60 ms  above on_threshold to start
     end_frames: int = 25  # 500 ms below off_threshold to end
-    preroll_frames: int = 10  # 200 ms handed to ASR from before the start
+    preroll_frames: int = 20  # 400 ms handed to ASR from before the start
+    barge_in_frames: int = 10  # 200 ms of speech to interrupt the agent
 
 
 CONFIG = SegmenterConfig()
@@ -30,6 +31,7 @@ class SegmentingVAD:
         self._frame_ms = frame_ms
         self._preroll: deque[bytes] = deque(maxlen=config.preroll_frames)
         self.last_score = 0.0
+        self.agent_speaking = False
         self.reset()
 
     @property
@@ -54,7 +56,8 @@ class SegmentingVAD:
         if not self._in_speech:
             self._preroll.append(frame)
             self._on_run = self._on_run + 1 if p >= self._cfg.on_threshold else 0
-            if self._on_run >= self._cfg.start_frames:
+            need = self._cfg.barge_in_frames if self.agent_speaking else self._cfg.start_frames
+            if self._on_run >= need:
                 self._in_speech = True
                 self._off_run = 0
                 frames = list(self._preroll)

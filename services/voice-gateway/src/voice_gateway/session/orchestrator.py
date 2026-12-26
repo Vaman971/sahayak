@@ -12,13 +12,16 @@ from voice_gateway.ports.asr import ASRPort
 from voice_gateway.ports.client import (
     AgentText,
     ClientPort,
+    PlanUpdated,
     StateChanged,
     TurnLatency,
     UserTranscript,
 )
 from voice_gateway.ports.llm import ChatMessage, LLMPort
+from voice_gateway.ports.planner import EMPTY_PLAN, PlannerPort
 from voice_gateway.ports.tts import TTSPort
 from voice_gateway.ports.vad import VadEvent, VADPort
+from voice_gateway.prompts.render import render
 from voice_gateway.session.chunker import clauses
 from voice_gateway.session.events import (
     Action,
@@ -36,17 +39,13 @@ from voice_gateway.session.events import (
 )
 from voice_gateway.session.state import State, TurnStateMachine
 
-log = get_logger()
+RESUME_NOTE = "[There was a noise but the caller said nothing. Continue from where you stopped.]"
 
-DEFAULT_SYSTEM_PROMPT = (
-    "You are Sahayak, a polite voice assistant for insurance and EMI queries. "
-    "Reply in the caller's language mix, in one or two short sentences."
-)
+log = get_logger()
 
 
 @dataclass(frozen=True, slots=True)
 class SessionConfig:
-    system_prompt: str = DEFAULT_SYSTEM_PROMPT
     mailbox_size: int = 1000
     audio_high_water: int = 100  # frames (2 s) queued before we start dropping input
     playout_queue_frames: int = 250  # 5 s of reply audio buffered at most
@@ -92,11 +91,14 @@ class Turn:
     asr_task: asyncio.Task[None] | None = None
     reply_task: asyncio.Task[None] | None = None
     marks: dict[str, float] = field(default_factory=dict)
+    after_barge_in: bool = False
+    finalized: bool = False
 
     def cancel(self) -> None:
-        for task in (self.asr_task, self.reply_task):
-            if task is not None and not task.done():
-                task.cancel()
+        if self.reply_task is not None:
+            self.reply_task.cancel()
+        if self.asr_task is not None and not self.finalized:
+            self.asr_task.cancel()  # a finalized transcript is still worth having
 
 
 def _ms(start: float, end: float) -> float:
@@ -113,6 +115,7 @@ class CallSession:
         asr: ASRPort,
         llm: LLMPort,
         tts: TTSPort,
+        planner: PlannerPort | None,
         config: SessionConfig = SESSION,
         fmt: AudioFormat = PCM16_16K_MONO,
     ) -> None:
@@ -132,7 +135,13 @@ class CallSession:
         )
         self._turns: dict[int, Turn] = {}
         self._cancelled: set[int] = set()
-        self._history: list[ChatMessage] = [ChatMessage("system", config.system_prompt)]
+        self._planner = planner
+        self._history: list[ChatMessage] = []
+        self._tasks: set[asyncio.Task[None]] = set()
+        self._barged_in = False
+        self._plan = EMPTY_PLAN
+        self._plan_input: list[ChatMessage] | None = None
+        self._plan_task: asyncio.Task[None] | None = None
         self._playout_task: asyncio.Task[None] | None = None
 
         self.dropped_frames = 0
@@ -166,11 +175,13 @@ class CallSession:
                 self._playout_task = tg.create_task(self._playout_loop(), name="playout")
                 tg.create_task(self._control_loop(), name="control")
         finally:
-            for turn in self._turns.values():
+            for turn in self._tasks:
                 turn.cancel()
 
     def _spawn(self, coro: Coroutine[Any, Any, None], name: str) -> asyncio.Task[None]:
         task = asyncio.create_task(coro, name=name)  # copies contextvars: call_id rides along
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
         task.add_done_callback(self._on_task_done)
         return task
 
@@ -213,33 +224,55 @@ class CallSession:
 
     async def _dispatch(self, event: Event) -> None:
         before = self._sm.state
+        if isinstance(event, TranscriptFinal):
+            settled = self._settle_transcript(event)
+            if settled is None:
+                return
+            event = settled
+
         if isinstance(event, SpeechEnded) and (turn := self._turns.get(self._sm.turn_id)):
             turn.marks["speech_end"] = time.monotonic()
 
         for action in self._sm.handle(event):
             await self._apply(action)
 
+        self._vad.agent_speaking = self._sm.state is State.SPEAKING
+
         if self._sm.state is not before:
             log.info("turn.state", before=before, after=self._sm.state, turn_id=self._sm.turn_id)
             await self._client.notify(StateChanged(self._sm.state.value, self._sm.turn_id))
+
+    def _settle_transcript(self, event: TranscriptFinal) -> TranscriptFinal | None:
+        if event.turn_id != self._sm.turn_id:
+            if event.text:  # caller paused, then went on: keep the first half
+                self._history.append(ChatMessage("user", event.text))
+            return None
+        turn = self._turns.get(event.turn_id)
+        if not event.text and turn is not None and turn.after_barge_in:
+            return TranscriptFinal(event.turn_id, RESUME_NOTE)  # a cough cut the agent off
+
+        return event
 
     async def _apply(self, action: Action) -> None:
         match action:
             case OpenAsr(turn_id=tid):
                 for old_id in list(self._turns):  # only the current turn stays alive
                     self._turns.pop(old_id).cancel()
-                turn = Turn(tid)
+                turn = Turn(tid, after_barge_in=self._barged_in)
+                self._barged_in = False
                 self._turns[tid] = turn
                 turn.asr_task = self._spawn(self._run_asr(turn), f"asr-{tid}")
             case FinalizeAsr(turn_id=tid):
                 target_turn = self._turns.get(tid)
                 if target_turn is not None:
+                    target_turn.finalized = True
                     target_turn.asr_audio.put_nowait(None)  # end-of-utterance sentinel
             case StartReply(turn_id=tid, user_text=text):
                 turn = self._turns[tid]
                 turn.reply_task = self._spawn(self._run_reply(turn, text), f"reply-{tid}")
             case CancelTurn(turn_id=tid):
                 self._cancelled.add(tid)
+                self._barged_in = True
                 if tid in self._turns:
                     self._turns.pop(tid).cancel()
             case ClearPlayback():
@@ -281,12 +314,14 @@ class CallSession:
         spoken: list[str] = []
 
         async def marked_tokens() -> AsyncIterator[str]:
-            async for tok in self._llm.stream_reply(list(self._history)):
+            async for tok in self._llm.stream_reply(self._llm_messages()):
                 turn.marks.setdefault("first_token", time.monotonic())
                 yield tok
 
         async def speakable() -> AsyncIterator[str]:
             async for clause in clauses(marked_tokens(), min_chars=self._cfg.clause_min_char):
+                # The text is complete seconds before the audio is: update the card meanwhile.
+                self._schedule_plan([*self._history, ChatMessage("assistant", " ".join(spoken))])
                 spoken.append(clause)
                 await self._client.notify(AgentText(tid, clause))
                 yield clause
@@ -313,6 +348,27 @@ class CallSession:
             self._history.append(ChatMessage("assistant", " ".join(spoken)))
 
         await self._playout.put(_EndOfReply(tid))
+
+    def _llm_messages(self) -> list[ChatMessage]:
+        plan = self._plan.model_dump_json() if self._plan.destination else ""
+        return [ChatMessage("system", render("voice.j2", plan=plan)), *self._history]
+
+    def _schedule_plan(self, messages: list[ChatMessage]) -> None:
+        if self._planner is None:
+            return
+        self._plan_input = messages  # newest conversation wins
+        if self._plan_task is None or self._plan_task.done():
+            self._plan_task = self._spawn(self._run_planner(self._planner), "planner")
+
+    async def _run_planner(self, planner: PlannerPort) -> None:
+        while (messages := self._plan_input) is not None:
+            self._plan_input = None
+            t0 = time.monotonic()
+            plan = await planner.update(messages, self._plan)
+            log.info("plan.updated", ms=_ms(t0, time.monotonic()), days=len(plan.days))
+            if plan != self._plan:
+                self._plan = plan
+                await self._client.notify(PlanUpdated(plan))
 
     # ----------------------------------------------------------------- playout
     async def _playout_loop(self) -> None:

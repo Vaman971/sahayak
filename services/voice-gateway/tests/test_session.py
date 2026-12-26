@@ -52,6 +52,7 @@ def make_session(
         llm=FakeLLM(first_token_delay_s=0.01, token_delay_s=0.0),
         tts=ToneTTS(first_audio_delay_s=0.0, ms_per_char=ms_per_char),
         config=SessionConfig(pace=pace),
+        planner=None,
     )
 
 
@@ -92,7 +93,7 @@ async def test_barge_in_cancels_reply_and_clears_playback() -> None:
     speak(session)
     await eventually(lambda: ("speaking", 1) in client.states())
 
-    for frame in [LOUD] * 5:  # caller talks over the agent
+    for frame in [LOUD] * 15:  # caller talks over the agent
         session.push_audio(frame)
 
     await eventually(lambda: ("user_speaking", 2) in client.states())

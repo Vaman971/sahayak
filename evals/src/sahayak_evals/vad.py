@@ -82,6 +82,8 @@ def main() -> None:
     p.add_argument("--threshold", type=float, default=-35.0)
     p.add_argument("--end-frames", type=int, default=25)
     p.add_argument("--name", default=None, help="label for this run in the results file")
+    p.add_argument("--min-f1", type=float, default=0.0, help="fail if any clip scores lower")
+    p.add_argument("--max-false-starts", type=int, default=10**6, help="allowed per clip")
     args = p.parse_args()
 
     wavs = sorted(w for w in args.data_dir.glob("*.wav") if w.with_suffix(".labels.txt").exists())
@@ -96,9 +98,12 @@ def main() -> None:
     print(header)
     print("-" * len(header))
 
+    failures: list[str] = []
     for r in rows:
         f, s = r["frame"], r["segments"]
         assert isinstance(f, dict) and isinstance(s, dict)
+        if f["f1"] < args.min_f1 or s["false_starts"] > args.max_false_starts:
+            failures.append(str(r["clip"]))
         print(
             f"{r['clip']!s:<12}{f['precision']:>7}{f['recall']:>7}{f['f1']:>7}"
             f"{s['detected']:>5}{s['labelled']:>5}{s['false_starts']:>4}{s['missed']:>6}"
@@ -116,6 +121,8 @@ def main() -> None:
         )
     )
     print(f"\nsaved {out}")
+    if failures:
+        raise SystemExit(f"VAD regression on: {', '.join(failures)}")  # exit code 1 fails CI
 
 
 if __name__ == "__main__":

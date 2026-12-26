@@ -6,8 +6,22 @@ from typing import assert_never
 from fastapi import WebSocket, WebSocketDisconnect
 from pydantic import BaseModel
 
-from voice_gateway.api.protocol import AgentTextMsg, ClearMsg, LatencyMsg, StateMsg, TranscriptMsg
-from voice_gateway.ports.client import AgentText, Notice, StateChanged, TurnLatency, UserTranscript
+from voice_gateway.api.protocol import (
+    AgentTextMsg,
+    ClearMsg,
+    LatencyMsg,
+    PlanMsg,
+    StateMsg,
+    TranscriptMsg,
+)
+from voice_gateway.ports.client import (
+    AgentText,
+    Notice,
+    PlanUpdated,
+    StateChanged,
+    TurnLatency,
+    UserTranscript,
+)
 
 _SEND_ERRORS = (WebSocketDisconnect, RuntimeError, OSError)
 
@@ -53,6 +67,8 @@ class WebSocketClient:
                 msg = AgentTextMsg(turn_id=tid, text=text)
             case TurnLatency():
                 msg = LatencyMsg(**asdict(notice))
+            case PlanUpdated(plan=plan):
+                msg = PlanMsg(plan=plan)
             case _:
                 assert_never(notice)
 
