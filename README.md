@@ -1,5 +1,7 @@
 # Sahayak — Festive Voice Travel Concierge
 
+[![CI](https://github.com/Vaman971/sahayak/actions/workflows/ci.yml/badge.svg)](https://github.com/Vaman971/sahayak/actions/workflows/ci.yml)
+
 > A low-latency, code-mixed (Hinglish / Hindi / Kannada / English) voice agent that helps you plan festive trips, build day-by-day itineraries, and track budgets in real time—just by talking.
 
 ![Sahayak UI Sketch](docs/assets/sarvam_travel_concierge.png)
@@ -79,7 +81,7 @@ Set `SAHAYAK_PIPELINE=fakes` to run the whole app without a key.
 ## Status
 
 - [x] Live Hinglish voice call with barge-in
-- [] Live trip card with budget and packing list
+- [x] Live trip card with budget and packing list
 - [ ] Web search for places and prices
 - [ ] Public demo link
 - [ ] Kannada voice

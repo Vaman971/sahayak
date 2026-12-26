@@ -24,6 +24,8 @@ class VadResult:
 class VADPort(Protocol):
     """Called once per 20ms frame. Synchronous: must stay well under 1 ms of CPU."""
 
+    agent_speaking: bool  # the session sets this; barge-in then needs longer speech
+
     def process(self, frame: bytes) -> VadResult: ...  # TODO
 
     def reset(self) -> None: ...  # TODO

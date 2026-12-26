@@ -1,6 +1,8 @@
 from dataclasses import dataclass
 from typing import Protocol
 
+from voice_gateway.ports.planner import TripPlan
+
 
 @dataclass(frozen=True, slots=True)
 class StateChanged:
@@ -21,6 +23,11 @@ class AgentText:
 
 
 @dataclass(frozen=True, slots=True)
+class PlanUpdated:
+    plan: TripPlan
+
+
+@dataclass(frozen=True, slots=True)
 class TurnLatency:
     turn_id: int
     endpoint_ms: int  # VAD hangover: silence we wait before deciding the user finished
@@ -30,7 +37,7 @@ class TurnLatency:
     total_ms: float  # speech end -> first audio frame sent
 
 
-Notice = StateChanged | UserTranscript | AgentText | TurnLatency
+Notice = StateChanged | UserTranscript | AgentText | TurnLatency | PlanUpdated
 
 
 class ClientPort(Protocol):

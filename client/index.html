@@ -2,34 +2,55 @@
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <title>Sahayak · echo test</title>
-  <style>
-    body { font-family: system-ui, sans-serif; max-width: 640px; margin: 40px auto; padding: 0 16px; }
-    button { padding: 8px 16px; margin-right: 8px; }
-    meter { width: 100%; }
-    pre { background: #f4f4f4; padding: 12px; height: 240px; overflow: auto; font-size: 12px; }
-  </style>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Sahayak · Voice travel planner</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Kalam:wght@400;700&family=Mukta:wght@400;600&display=swap" />
+  <link rel="stylesheet" href="./style.css" />
 </head>
 <body>
-  <h1>Sahayak · Step 2 echo test</h1>
-  <p><strong>Wear headphones</strong>, or the speaker feeds back into the mic.</p>
-  <button id="start">Start</button>
-  <button id="stop" disabled>Stop</button>
-  <p>
-    Mode
-    <select id="mode">
-      <option value="agent" selected>agent</option>
-      <option value="echo">echo</option>
-    </select>
-    · State: <strong id="state">–</strong>
-  </p>
-  <p>Mic level <meter id="level" min="-60" max="0" value="-60"></meter></p>
-  <p>
-    <label><input type="checkbox" id="dsp" checked /> Echo cancellation</label>
-  </p>
-  <p>WebSocket RTT: <span id="rtt">–</span> ms · capture max gap: <span id="capgap">–</span> ms</p>
-  <p>Playback buffer: <span id="buf">–</span> ms (min <span id="minbuf">–</span> ms) · underruns: <span id="underruns">0</span></p>
-  <pre id="log"></pre>
+  <header>
+    <h1>Sahayak</h1>
+    <p>Bolo, trip plan ho jayegi. Hindi, English, or both in one sentence.</p>
+  </header>
+
+  <main>
+    <section class="call" aria-label="Voice call">
+      <div id="orb" class="orb" data-state="idle"><span></span></div>
+      <p id="state" class="state" role="status">Tap to start talking</p>
+      <button id="call" class="call-btn">Start talking</button>
+      <div id="chat" class="chat" aria-live="polite">
+        <p class="hint" id="hint">Try saying: “Goa ka 3 din ka New Year plan banao, sab veg hain, budget 15 hazaar per person.”</p>
+      </div>
+    </section>
+
+    <section class="trip" aria-label="Your trip">
+      <div id="empty" class="empty">
+        <h2>Your trip</h2>
+        <p>The plan writes itself here while you talk.</p>
+      </div>
+      <div id="card" hidden>
+        <h2><mark id="title"></mark></h2>
+        <p id="chips" class="chips"></p>
+        <ol id="days" class="days"></ol>
+        <div id="packing-box">
+          <h3>Pack this</h3>
+          <ul id="packing" class="packing"></ul>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <details class="debug">
+    <summary>Call details</summary>
+    <p>
+      <label><input type="checkbox" id="dsp" autocomplete="off" /> Echo cancellation</label>
+      <label>Mode <select id="mode"><option value="agent" selected>agent</option><option value="echo">echo</option></select></label>
+    </p>
+    <p>RTT <b id="rtt">–</b> ms · mic gap <b id="capgap">–</b> ms · buffer <b id="buf">–</b> ms (min <b id="minbuf">–</b>) · underruns <b id="underruns">0</b></p>
+    <pre id="log"></pre>
+  </details>
   <script type="module" src="./app.js"></script>
 </body>
 </html>

@@ -23,6 +23,9 @@ test:
 eval-vad:
 	uv run python -m sahayak_evals.vad data/vad $(ARGS)
 
+eval-gate:
+	uv run python -m sahayak_evals.vad data/vad --classifier silero --min-f1 0.92 --max-false-starts 0 --name gate
+
 check: lint typecheck test
 
 run:

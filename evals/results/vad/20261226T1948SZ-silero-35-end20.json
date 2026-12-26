@@ -1,0 +1,109 @@
+{
+  "config": {
+    "data_dir": "data/vad",
+    "classifier": "silero",
+    "on": 0.5,
+    "threshold": -35.0,
+    "end_frames": 20,
+    "name": null,
+    "min_f1": 0.0,
+    "max_false_starts": 0
+  },
+  "clips": [
+    {
+      "clip": "01-quite",
+      "seconds": 28.9,
+      "frame": {
+        "precision": 0.994,
+        "recall": 0.963,
+        "f1": 0.978
+      },
+      "segments": {
+        "detected": 6,
+        "labelled": 6,
+        "false_starts": 0,
+        "missed": 0,
+        "start_delay_ms": 70.0,
+        "end_delay_ms": 400.0
+      },
+      "false_starts_per_min": 0.0,
+      "cpu_us_per_frame": 78.4
+    },
+    {
+      "clip": "02-knocks",
+      "seconds": 22.0,
+      "frame": {
+        "precision": 0.975,
+        "recall": 0.898,
+        "f1": 0.935
+      },
+      "segments": {
+        "detected": 4,
+        "labelled": 4,
+        "false_starts": 0,
+        "missed": 0,
+        "start_delay_ms": 50.0,
+        "end_delay_ms": 600.0
+      },
+      "false_starts_per_min": 0.0,
+      "cpu_us_per_frame": 83.6
+    },
+    {
+      "clip": "03-noise",
+      "seconds": 25.3,
+      "frame": {
+        "precision": 0.941,
+        "recall": 0.954,
+        "f1": 0.947
+      },
+      "segments": {
+        "detected": 6,
+        "labelled": 5,
+        "false_starts": 1,
+        "missed": 0,
+        "start_delay_ms": 20,
+        "end_delay_ms": 360
+      },
+      "false_starts_per_min": 2.38,
+      "cpu_us_per_frame": 82.6
+    },
+    {
+      "clip": "04-soft",
+      "seconds": 18.3,
+      "frame": {
+        "precision": 0.985,
+        "recall": 0.923,
+        "f1": 0.953
+      },
+      "segments": {
+        "detected": 5,
+        "labelled": 5,
+        "false_starts": 0,
+        "missed": 0,
+        "start_delay_ms": 40,
+        "end_delay_ms": 420
+      },
+      "false_starts_per_min": 0.0,
+      "cpu_us_per_frame": 90.1
+    },
+    {
+      "clip": "05-pauses",
+      "seconds": 29.1,
+      "frame": {
+        "precision": 0.929,
+        "recall": 0.966,
+        "f1": 0.948
+      },
+      "segments": {
+        "detected": 10,
+        "labelled": 11,
+        "false_starts": 0,
+        "missed": 0,
+        "start_delay_ms": 40,
+        "end_delay_ms": 500
+      },
+      "false_starts_per_min": 0.0,
+      "cpu_us_per_frame": 82.1
+    }
+  ]
+}

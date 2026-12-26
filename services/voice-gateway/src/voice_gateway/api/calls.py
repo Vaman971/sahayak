@@ -25,7 +25,6 @@ from voice_gateway.audio.framing import FrameAssembler
 from voice_gateway.audio.meter import LevelMeter
 from voice_gateway.audio.recorder import WavRecorder
 from voice_gateway.pipeline import Pipeline
-from voice_gateway.prompts import travel_prompt
 from voice_gateway.session.orchestrator import CallSession, SessionConfig
 
 router = APIRouter()
@@ -156,7 +155,8 @@ async def _run_agent(
         asr=pipeline.asr(),
         llm=pipeline.llm(),
         tts=pipeline.tts(),
-        config=SessionConfig(system_prompt=travel_prompt(), endpoint_ms=vad.end_handover_ms),
+        planner=pipeline.planner(),
+        config=SessionConfig(endpoint_ms=vad.end_handover_ms),
     )
 
     stopped = False
