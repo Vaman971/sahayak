@@ -53,6 +53,7 @@ class SessionConfig:
     playout_lead_ms: int = 200  # how far ahead of real time we send audio
     pace: bool = True
     endpoint_ms: int = 500  # must match the VAD's end hangover
+    clause_min_char: int = 30
 
 
 SESSION = SessionConfig()
@@ -285,7 +286,7 @@ class CallSession:
                 yield tok
 
         async def speakable() -> AsyncIterator[str]:
-            async for clause in clauses(marked_tokens()):
+            async for clause in clauses(marked_tokens(), min_chars=self._cfg.clause_min_char):
                 spoken.append(clause)
                 await self._client.notify(AgentText(tid, clause))
                 yield clause
@@ -298,6 +299,12 @@ class CallSession:
 
             if (tail := assembler.flush_padded()) is not None:
                 await self._playout.put(_Frame(tid, tail))  # leftover bytes
+        except asyncio.CancelledError:
+            if spoken:
+                self._history.append(
+                    ChatMessage("assistant", " ".join(spoken))
+                )  # without this, the mid breaks would senf without memory
+            raise
         except Exception:
             log.exception("reply.failed", turn_id=tid)
 

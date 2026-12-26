@@ -27,7 +27,7 @@ function meter(buf) {
 
 async function start() {
   $("start").disabled = true; // once the audio has started to be recieved, disable start button
-  const dsp = $("dsp").checked; // set browsers own echoCancellation, noise Suppresion and autoGain control
+  const dsp = true; // set browsers own echoCancellation, noise Suppresion and autoGain control, as the agent now speaks, so cancel echio by default
   ctx = new AudioContext({ sampleRate: SAMPLE_RATE }); // 16000 Khz (browsers internal c++ engine does the work of compression)
   await ctx.audioWorklet.addModule("./capture-worklet.js"); // load the capture workscript into background thread 
   await ctx.audioWorklet.addModule("./player-worklet.js"); // load the player workscipt into background thread
@@ -38,8 +38,8 @@ async function start() {
     audio: {
       channelCount: 1,  // 1 for Mono, and 2 for sterio
       echoCancellation: dsp, // checked or unchecked
-      noiseSuppression: dsp, // ""
-      autoGainControl: dsp  // ""
+      noiseSuppression: false, // ""
+      autoGainControl: false // ""
     },
   });
 

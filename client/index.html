@@ -18,14 +18,14 @@
   <p>
     Mode
     <select id="mode">
-      <option value="agent" selected>agent (fakes)</option>
+      <option value="agent" selected>agent</option>
       <option value="echo">echo</option>
     </select>
     · State: <strong id="state">–</strong>
   </p>
   <p>Mic level <meter id="level" min="-60" max="0" value="-60"></meter></p>
   <p>
-    <label><input type="checkbox" id="dsp" checked /> Browser audio processing (echo cancel, noise suppression, auto gain)</label>
+    <label><input type="checkbox" id="dsp" checked /> Echo cancellation</label>
   </p>
   <p>WebSocket RTT: <span id="rtt">–</span> ms · capture max gap: <span id="capgap">–</span> ms</p>
   <p>Playback buffer: <span id="buf">–</span> ms (min <span id="minbuf">–</span> ms) · underruns: <span id="underruns">0</span></p>
