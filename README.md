@@ -5,7 +5,7 @@
 
 > A low-latency, code-mixed voice agent for Hindi, English and nine more Indian languages that helps you plan festive trips, build day-by-day itineraries, and track budgets in real time—just by talking.
 
-![Sahayak UI Sketch](docs/assets/sarvam_travel_concierge.png)
+![Sahayak during a call, with a sample Goa trip on the card](docs/assets/sahayak-app.png)
 
 ## Why We Built This
 Planning a trip with friends during the festive season usually turns into messy group chats, endless tabs, and broken budgets. Typing out preferences like *"Goa ka 3-day New Year plan banao, sab veg hain, aur budget 15k per person"* feels clunky when you just want to brainstorm out loud.
@@ -57,6 +57,8 @@ Caller (Browser Mic: 16 kHz, 16-bit mono PCM, 20 ms / 640 B frames)
 | Chat with structured output | Sarvam 105B | Writes the trip card as strict JSON |
 | Text to speech | Bulbul v4 Flash | One voice per language, streamed |
 
+[Tavily](https://tavily.com) web search finds the real places and prices for the trip card.
+
 ## Measured Results
 
 **Voice activity detection**, on 5 hand-labelled clips (31 speech segments):
@@ -70,11 +72,12 @@ Caller (Browser Mic: 16 kHz, 16-bit mono PCM, 20 ms / 640 B frames)
 
 ## Run It Locally
 
-Needs Python 3.12, [uv](https://docs.astral.sh/uv/) and a Sarvam API key.
+Needs Python 3.12, [uv](https://docs.astral.sh/uv/) and a Sarvam API key. A [Tavily](https://tavily.com) key is
+optional: without one, web search still works but with tighter rate limits.
 
 ```bash
 make install
-cp .env.example .env   # add your key and set SAHAYAK_PIPELINE=sarvam
+cp .env.example .env   # add your keys and set SAHAYAK_PIPELINE=sarvam
 make run               # then open http://localhost:8000
 ```
 

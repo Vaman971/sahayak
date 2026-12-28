@@ -1,6 +1,6 @@
-# 0006: Understand the caller first, then write the plan once
+# 0007: Understand the caller first, then write the plan once
 
-- Status: accepted (replaces the draft-then-check flow of 0005)
+- Status: accepted (replaces the draft-then-check flow of 0006)
 - Date: 2026-12-27
 
 ## Context

@@ -20,7 +20,7 @@ services:
       - key: SAHAYAK_MAX_LIVE_CALLS
         value: "2"
       - key: SAHAYAK_CALLS_PER_IP_HOUR
-        value: "6"
+        value: "20"
       - key: SAHAYAK_CALLS_PER_DAY
         value: "80"
       - key: SAHAYAK_SARVAM_API_KEY

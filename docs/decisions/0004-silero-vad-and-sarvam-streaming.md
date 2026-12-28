@@ -1,4 +1,4 @@
-# 0003: Silero VAD owns turns; Sarvam streaming adapters
+# 0004: Silero VAD owns turns; Sarvam streaming adapters
 
 - Status: accepted, pending Silero eval numbers
 - Date: 2026-12-26

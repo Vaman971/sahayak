@@ -137,6 +137,10 @@ class TripKeeper:
     async def _update(self, messages: Sequence[ChatMessage]) -> None:
         t0 = time.monotonic()
         ask = await self._planner.understand(messages, self.card.trip)
+        if ask.latest == "spend_more" and ask.amount_inr > ask.trip.budget_per_person > 0:
+            # "20,000 is fine too" raises the budget, even if the model kept the old one
+            more = {"budget_inr": ask.amount_inr, "budget_scope": "per_person_total"}
+            ask = ask.model_copy(update={"trip": ask.trip.model_copy(update=more)})
         old = self.card.trip
         trip = ask.trip.model_copy(update={"spend_goal_inr": spend_goal(ask, self.card)})
         if ask.latest in ("spend_more", "spend_less") and trip.day_budgets == old.day_budgets:
