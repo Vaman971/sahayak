@@ -188,11 +188,18 @@ async def _run_agent(
         finally:
             session.close()  # receiver ending always shuts the session down
 
+    async def talk() -> None:
+        nonlocal stopped
+        await session.run()
+        if session.hung_up:  # the agent said goodbye: stop waiting for the caller's audio
+            stopped = True
+            receiver.cancel()
+
     # TaskGroup runs the: session and the receiver as siblings.
     # If either crashes, the group cancels the other and re-raises.
     async with asyncio.TaskGroup() as tg:
-        tg.create_task(session.run(), name="session")
-        tg.create_task(recieve(), name="receive")
+        receiver = tg.create_task(recieve(), name="receive")
+        tg.create_task(talk(), name="session")
 
     log.info(
         "session.stats",
