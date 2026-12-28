@@ -1,6 +1,7 @@
 # Sahayak — Festive Voice Travel Concierge
 
 [![CI](https://github.com/Vaman971/sahayak/actions/workflows/ci.yml/badge.svg)](https://github.com/Vaman971/sahayak/actions/workflows/ci.yml)
+[![Live demo](https://img.shields.io/badge/live-demo-2a9d8f)](https://sahayak-gyr3.onrender.com/)
 
 > A low-latency, code-mixed voice agent for Hindi, English and nine more Indian languages that helps you plan festive trips, build day-by-day itineraries, and track budgets in real time—just by talking.
 
@@ -95,7 +96,7 @@ client/
 - [x] Live Hinglish voice call with barge-in
 - [x] Live trip card with budget and packing list
 - [x] Web search for places and prices
-- [ ] Public demo link
+- [x] [Public demo](https://sahayak-gyr3.onrender.com/)
 - [x] Replies in 11 languages, Kannada included
 - [x] Daily spend against the budget
 
