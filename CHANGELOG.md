@@ -65,3 +65,21 @@ First working version: a live Hinglish voice call that plans a trip.
 ### Fixed
 - The agent promised an updated plan when the caller only said thank you.
 - The agent now says goodbye and ends the call when the caller is done.
+
+## [0.3.2] - 2026-12-28
+
+### Changed
+- An amount for the whole plan, such as "around 10,000 per person", is now its spending target. Code works out the target, not the model.
+- A new budget for a plan on the screen now changes the plan too.
+- The planner tries up to 3 times when a plan is too cheap, too expensive or the same as before.
+
+### Fixed
+- Asking to spend more could leave the plan at about the same cost.
+- Asking to spend less could return the same expensive plan.
+- Saying that a change is not on the screen did nothing. The last request is now made again.
+- "Okay, thank you" did not end the call.
+- The agent could address any caller as a woman in Hindi.
+- The page could show "The connection was lost" after a normal call.
+
+### Known issues
+- A trip card saved in the browser by 0.3.1 or earlier is not shown.

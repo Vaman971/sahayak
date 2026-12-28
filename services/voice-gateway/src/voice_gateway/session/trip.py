@@ -8,19 +8,29 @@ from sahayak_core.logging import get_logger
 
 from voice_gateway.ports.client import PlanUpdated, TripStatus
 from voice_gateway.ports.llm import ChatMessage
-from voice_gateway.ports.planner import EMPTY_CARD, DayPlan, PlannerPort, Source, Trip, TripCard
+from voice_gateway.ports.planner import (
+    EMPTY_CARD,
+    DayPlan,
+    PlannerPort,
+    Source,
+    Trip,
+    TripAsk,
+    TripCard,
+)
 from voice_gateway.ports.search import SearchPort, SearchResult
 
 log = get_logger()
 
 MAX_FACTS = 10
+PREMIUM_DAY = 2500  # rupees per person: from here on a day needs more than sights and cafes
 SEARCH_TIMEOUT_S = 6.0
 
 
 def queries(plan: Trip) -> list[str]:
     month = date.today().strftime("%B %Y")
     prefs = " ".join(plan.preferences[:3])
-    if plan.use_full_budget:  # the usual searches find mostly free and cheap places
+    premium = any(t >= PREMIUM_DAY for t in plan.day_targets)
+    if premium:  # the usual searches find mostly free and cheap places
         prefs = f"{prefs} fine dining".strip()
         costs = f"{plan.destination} premium experiences cruise spa tour price per person"
     else:
@@ -32,7 +42,7 @@ def queries(plan: Trip) -> list[str]:
         costs,
         f"best {prefs} restaurants in {plan.destination} price per person",
     ]
-    return found[::-1] if plan.use_full_budget else found  # the first ones get the most results
+    return found[::-1] if premium else found  # the first ones get the most results
 
 
 def needs_new_plan(old: Trip, new: Trip) -> bool:
@@ -44,11 +54,35 @@ def needs_new_plan(old: Trip, new: Trip) -> bool:
             t.budget_inr,
             t.budget_scope,
             t.day_budgets,
-            t.use_full_budget,
+            t.spend_goal_inr,
             likes,
         )
 
     return key(old) != key(new)
+
+
+def spend_goal(ask: TripAsk, card: TripCard) -> int:
+    """What the plan should cost per person after this message, 0 = no wish.
+
+    The model only says what the caller meant. Working out the number is left to code.
+    """
+    old, budget = card.trip, ask.trip.budget_per_person
+    total = sum(d.total for d in card.days)
+    more, less = ask.latest == "spend_more", ask.latest == "spend_less"
+    goal = old.spend_goal_inr
+    if more or less:
+        amount = ask.amount_inr
+        quoted = total * 0.9 <= amount <= total * 1.1  # "it shows 28,000 now" is not a wish
+        if amount > 0 and not quoted and not (more and amount < total):
+            goal = amount
+        elif more:
+            goal = budget if budget > total else total * 3 // 2
+        else:
+            goal = budget if 0 < budget < total else total * 3 // 5
+    elif card.days and old.budget_per_person and budget != old.budget_per_person:
+        if ask.latest != "nothing":
+            goal = budget  # a new budget for a plan on the screen: make the plan follow it
+    return min(goal, budget) if budget else goal
 
 
 def drop_bad_sources(days: Sequence[DayPlan], count: int) -> list[DayPlan]:
@@ -83,6 +117,7 @@ class TripKeeper:
         self._publish = publish
         self._pending: Sequence[ChatMessage] | None = None
         self._changes: list[str] = []
+        self._last_changes: list[str] = []  # in case the caller does not see them on the card
         self.card = card or EMPTY_CARD
         self.status: TripStatus = "ready" if self.card.days else "empty"
         self._stale = not self.card.days  # True until the card matches what the caller wants
@@ -102,12 +137,26 @@ class TripKeeper:
     async def _update(self, messages: Sequence[ChatMessage]) -> None:
         t0 = time.monotonic()
         ask = await self._planner.understand(messages, self.card.trip)
-        old, trip = self.card.trip, ask.trip
-        log.info("trip.heard", ms=self._ms(t0), change=ask.change, **trip.model_dump())
+        old = self.card.trip
+        trip = ask.trip.model_copy(update={"spend_goal_inr": spend_goal(ask, self.card)})
+        if ask.latest in ("spend_more", "spend_less") and trip.day_budgets == old.day_budgets:
+            trip = trip.model_copy(update={"day_budgets": []})  # the new wish replaces them
+        log.info(
+            "trip.heard",
+            ms=self._ms(t0),
+            latest=ask.latest,
+            amount=ask.amount_inr,
+            change=ask.change,
+            **trip.model_dump(),
+        )
 
-        if ask.change:
-            self._changes.append(ask.change)
-        self._stale = self._stale or bool(ask.change) or needs_new_plan(old, trip)
+        wants_change = ask.latest not in ("nothing", "details")
+        if ask.latest == "not_on_screen" and self._last_changes:
+            self._changes += self._last_changes  # what they asked for before still counts
+        elif wants_change:
+            said = next((m.content for m in reversed(messages) if m.role == "user"), "")
+            self._changes.append(ask.change or said)
+        self._stale = self._stale or wants_change or needs_new_plan(old, trip)
         if trip.destination.casefold() != old.destination.casefold():
             # A new place starts clean, or old beaches leak into the new plan.
             self.card = EMPTY_CARD
@@ -123,7 +172,7 @@ class TripKeeper:
         if self._pending is not None:
             return None  # the caller said more: hear that first. Still stale, so it gets written
         plan = await self._planner.write(trip, self.card.days, self._changes, facts)
-        self._changes.clear()
+        self._last_changes, self._changes = self._changes, []
         self._stale = False
         self.card = TripCard(
             trip=trip,

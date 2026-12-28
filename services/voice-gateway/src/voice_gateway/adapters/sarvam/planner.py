@@ -14,6 +14,7 @@ from voice_gateway.prompts.render import render
 
 log = get_logger()
 
+MAX_TRIES = 3  # plans written for one update
 BLANK_RUN = 60  # this many blank characters in a row means the model is stuck
 # Strict mode sometimes loops. Each retry is a little more random, to get off the same path.
 TEMPERATURES = (0.2, 0.6, 0.8)
@@ -59,6 +60,21 @@ def _gap(plan: Itinerary, trip: Trip) -> int:
     return sum(abs(d.total - t) for d, t in zip(plan.days, trip.day_targets, strict=False))
 
 
+def _aims(trip: Trip) -> list[int]:
+    """The amounts to ask the model for: a little under the budget, as small extras add up."""
+    targets, budget = trip.day_targets, trip.budget_per_person
+    if budget and sum(targets) > budget * 0.9 and not any(trip.day_budgets):
+        return [t * 9 // 10 for t in targets]
+    return targets
+
+
+def _same(new: Sequence[DayPlan], old: Sequence[DayPlan]) -> bool:
+    def key(days: Sequence[DayPlan]) -> list[tuple[int, set[str]]]:
+        return [(d.total, {a.name.casefold() for a in d.activities}) for d in days]
+
+    return key(new) == key(old)
+
+
 class SarvamPlanner:
     """Turns the conversation into the trip card. Runs beside the call, never inside a reply."""
 
@@ -86,54 +102,63 @@ class SarvamPlanner:
         changes: Sequence[str],
         facts: Sequence[SearchResult],
     ) -> Itinerary:
-        keep = trip.worth_keeping(current)
-        targets = trip.day_targets
-        if trip.use_full_budget:  # aim a little under, or small extras push it over the budget
-            targets = [t * 9 // 10 for t in targets]
-        system = render(
-            "itinerary.j2",
-            trip=trip.model_dump_json(),
-            destination=trip.destination,
-            num_days=trip.num_days,
-            budget=trip.budget_per_person,
-            targets=targets,
-            current="\n".join(
-                d.model_dump_json(exclude={"activities": {"__all__": {"source"}}}) for d in keep
-            ),
-            changes=changes,
-            facts=facts,
-        )
+        def chat(shown: Sequence[DayPlan]) -> list[dict[str, str]]:
+            system = render(
+                "itinerary.j2",
+                trip=trip.model_dump_json(),
+                destination=trip.destination,
+                num_days=trip.num_days,
+                budget=trip.budget_per_person,
+                targets=_aims(trip),
+                current="\n".join(
+                    d.model_dump_json(exclude={"activities": {"__all__": {"source"}}})
+                    for d in shown
+                ),
+                changes=changes,
+                facts=facts,
+            )
+            return [
+                {"role": "system", "content": system},
+                {"role": "user", "content": "Write the itinerary."},
+            ]
 
-        chat = [
-            {"role": "system", "content": system},
-            {"role": "user", "content": "Write the itinerary."},
-        ]
+        def judge(plan: Itinerary) -> tuple[list[str], bool]:
+            """What is wrong, and whether the model must start again without seeing a plan."""
+            copied = bool(changes) and _same(plan.days, current)
+            off = len(trip.worth_keeping(plan.days)) < len(plan.days)
+            same = ["This is the old plan again. The caller asked for a different one."]
+            return [*(same if copied else []), *plan.problems(trip)], copied or off
+
         form = itinerary_form(trip.num_days)
         max_tokens = min(4000, 500 + 500 * trip.num_days)  # a runaway answer ends sooner
-        answer = await self._ask(form, chat, max_tokens)
-        plan = read_form(answer)
-        if problems := plan.problems(trip):
-            log.warning("planner.fixing", problems=problems)
-            if len(trip.worth_keeping(plan.days)) == len(plan.days):
-                chat += [
-                    {"role": "assistant", "content": answer.model_dump_json()},
-                    {
-                        "role": "user",
-                        "content": "Fix this and return it all:\n" + "\n".join(problems),
-                    },
-                ]
-            else:  # shown its cheap plan, the model only copies it: start again without it
-                chat[-1]["content"] += " Your last try was wrong:\n" + "\n".join(problems)
+        messages = chat(trip.worth_keeping(current))
+        tries: list[tuple[int, int, Itinerary]] = []  # problems, distance from the goal, plan
+        while True:
             try:
-                fixed = read_form(await self._ask(form, chat, max_tokens))
+                answer = await self._ask(form, messages, max_tokens)
             except (StuckError, ValidationError):
-                return plan  # a plan with a small flaw beats no plan
-            left = len(fixed.problems(trip))
-            closer = trip.day_targets and _gap(fixed, trip) < _gap(plan, trip)
-            if left < len(problems) or (left == len(problems) and closer):
-                plan = fixed
-
-        return plan
+                if not tries:
+                    raise
+                break  # a plan with a small flaw beats no plan
+            plan = read_form(answer)
+            if budget := trip.budget_per_person:
+                plan = plan.within(budget)
+            problems, start_again = judge(plan)
+            tries.append((len(problems), _gap(plan, trip), plan))
+            if not problems or len(tries) >= (MAX_TRIES if start_again else 2):
+                break
+            log.warning("planner.fixing", attempt=len(tries), problems=problems)
+            if start_again:  # shown a plan, the model only copies it
+                messages = chat([])
+                messages[-1]["content"] += " Your last try was wrong:\n" + "\n".join(problems)
+            else:
+                fix = "Fix this and return it all:\n" + "\n".join(problems)
+                messages = [
+                    *messages,
+                    {"role": "assistant", "content": answer.model_dump_json()},
+                    {"role": "user", "content": fix},
+                ]
+        return min(tries, key=lambda t: t[:2])[2]
 
     async def _ask[T: BaseModel](
         self, kind: type[T], chat: Sequence[dict[str, str]], max_tokens: int

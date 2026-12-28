@@ -12,6 +12,7 @@ from voice_gateway.adapters.vad.energy import energy_vad
 from voice_gateway.audio.pcm import float32_to_pcm16
 from voice_gateway.ports.client import AgentText, Notice, StateChanged, TurnLatency, UserTranscript
 from voice_gateway.ports.llm import ChatMessage, LLMPort
+from voice_gateway.session.goodbye import only_thanks
 from voice_gateway.session.orchestrator import CallSession, SessionConfig
 
 SILENCE = b"\x00\x00" * 320
@@ -164,3 +165,10 @@ async def test_the_call_is_not_ended_while_the_plan_is_being_written() -> None:
     assert not session.hung_up
     session.close()
     await runner
+
+
+def test_only_a_bare_thank_you_counts_as_finished() -> None:
+    for text in ("Okay, thank you.", "Thanks!", "ठीक है, धन्यवाद।", "ओके थैंक यू", "நன்றி"):
+        assert only_thanks(text), text
+    for text in ("Okay, nice.", "हाँ", "Thanks, make it cheaper", "Thank you, day 2 ka kharcha?"):
+        assert not only_thanks(text), text

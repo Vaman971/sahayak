@@ -6,7 +6,7 @@ import httpx
 import numpy as np
 from voice_gateway.adapters.fakes.asr import ScriptedASR
 from voice_gateway.adapters.fakes.llm import FakeLLM
-from voice_gateway.adapters.fakes.planner import GOA, FakePlanner, itinerary
+from voice_gateway.adapters.fakes.planner import GOA, FakePlanner, hears, itinerary
 from voice_gateway.adapters.fakes.romanise import FakeRomaniser
 from voice_gateway.adapters.fakes.search import FakeSearch
 from voice_gateway.adapters.fakes.tts import ToneTTS
@@ -19,7 +19,13 @@ from voice_gateway.ports.planner import EMPTY_CARD, Itinerary, TripAsk, spend_of
 from voice_gateway.ports.search import SearchResult
 from voice_gateway.prompts.render import render
 from voice_gateway.session.orchestrator import CallSession
-from voice_gateway.session.trip import MAX_FACTS, TripKeeper, drop_bad_sources, queries
+from voice_gateway.session.trip import (
+    MAX_FACTS,
+    TripKeeper,
+    drop_bad_sources,
+    queries,
+    spend_goal,
+)
 
 SILENCE = b"\x00\x00" * 320
 _t = np.arange(320, dtype=np.float32) / 16000
@@ -156,7 +162,7 @@ async def say(trip: TripKeeper, text: str = "x") -> None:
 
 
 async def test_small_talk_does_not_rewrite_the_card() -> None:
-    trip, planner, shown = keeper([TripAsk(trip=GOA, change="")] * 2)
+    trip, planner, shown = keeper([hears(GOA)] * 2)
     await say(trip)
     await say(trip, "thank you")
     assert [p.status for p in shown] == ["writing", "ready", "ready"]
@@ -165,8 +171,8 @@ async def test_small_talk_does_not_rewrite_the_card() -> None:
 
 
 async def test_spending_up_to_the_budget_rewrites_the_card() -> None:
-    full = GOA.model_copy(update={"use_full_budget": True})
-    trip, planner, shown = keeper([TripAsk(trip=GOA, change=""), TripAsk(trip=full, change="")])
+    full = GOA.model_copy(update={"spend_goal_inr": 20000})
+    trip, planner, shown = keeper([hears(GOA), hears(GOA, "spend_more")])
     await say(trip)
     await say(trip, "reach the limit")
     assert [p.status for p in shown] == ["writing", "ready"] * 2
@@ -174,12 +180,10 @@ async def test_spending_up_to_the_budget_rewrites_the_card() -> None:
     found = " ".join(itinerary().problems(full))
     assert "Day 1 costs 1800 rupees, but the caller wants to spend about 10000" in found
     assert "fine dining" in " ".join(queries(full))
-    no_budget = full.model_copy(update={"budget_inr": 0})
-    assert no_budget.day_targets == []
 
 
 async def test_a_cheap_plan_is_never_shown_to_the_model_again() -> None:
-    full = GOA.model_copy(update={"use_full_budget": True})
+    full = GOA.model_copy(update={"spend_goal_inr": 20000})
     cheap = itinerary()
     days = []
     for d in cheap.days:
@@ -205,7 +209,7 @@ async def test_a_cheap_plan_is_never_shown_to_the_model_again() -> None:
 
 async def test_a_new_place_starts_from_a_clean_card() -> None:
     whole = GOA.model_copy(update={"destination": "Goa"})
-    trip, planner, _ = keeper([TripAsk(trip=whole, change=""), TripAsk(trip=GOA, change="")])
+    trip, planner, _ = keeper([hears(whole), hears(GOA)])
     await say(trip)
     await say(trip, "sirf South Goa")
     assert planner.writes[1][0].destination == "South Goa"
@@ -213,7 +217,7 @@ async def test_a_new_place_starts_from_a_clean_card() -> None:
 
 
 async def test_a_failure_is_shown_and_the_next_turn_tries_again() -> None:
-    trip, planner, shown = keeper([TripAsk(trip=GOA, change="")] * 2)
+    trip, planner, shown = keeper([hears(GOA)] * 2)
     write = planner.write
 
     async def broken(*args: object) -> Itinerary:
@@ -261,6 +265,7 @@ def test_spend_is_added_up_per_day_and_compared_with_the_budget() -> None:
         spend=spend,
         language="Tamil",
         end_mark="[END]",
+        finished=False,
     )
     assert "Day 2: about 1800 rupees\nWhole trip: about 3600 rupees of a budget of 20000" in said
     assert "Reply in Tamil" in said
@@ -310,3 +315,61 @@ async def test_every_search_gets_a_share_of_the_facts() -> None:
     assert len(titles) == MAX_FACTS
     assert min(titles.count(t) for t in set(titles)) >= 2
     assert len(set(titles)) == 4
+
+
+def test_code_works_out_what_the_plan_should_cost() -> None:
+    trip = GOA.model_copy(update={"budget_inr": 20000, "budget_scope": "per_person_total"})
+    card = EMPTY_CARD.model_copy(update={"trip": trip, "days": itinerary().days})  # costs 3600
+    assert spend_goal(hears(trip, "spend_more", 10000), card) == 10000
+    assert spend_goal(hears(trip, "spend_more"), card) == 20000
+    assert spend_goal(hears(trip, "spend_more", 3000), card) == 20000  # "3000 is too little"
+    assert spend_goal(hears(trip, "spend_more", 90000), card) == 20000  # never over the budget
+    assert spend_goal(hears(trip, "spend_less", 2000), card) == 2000
+    assert spend_goal(hears(trip, "spend_less", 3600), card) == 2160  # only quotes the card
+    assert spend_goal(hears(trip, "nothing"), card) == 0
+    small = trip.model_copy(update={"budget_inr": 3000})
+    assert spend_goal(hears(small, "spend_less"), card) == 3000  # over the budget: back to it
+    assert spend_goal(hears(small, "details"), card) == 3000  # a new budget moves the plan
+
+
+async def test_a_change_the_caller_does_not_see_is_made_again() -> None:
+    asks = [
+        hears(GOA),
+        hears(GOA, "spend_more", 10000, "Add premium places"),
+        hears(GOA, "not_on_screen", 0, "Nothing changed"),
+        hears(GOA),
+    ]
+    trip, planner, _ = keeper(asks)
+    for _ in asks:
+        await say(trip)
+    assert [w[2] for w in planner.writes] == [[], ["Add premium places"], ["Add premium places"]]
+    assert planner.writes[2][0].spend_goal_inr == 10000
+
+
+async def test_a_copied_plan_is_refused() -> None:
+    old = itinerary()
+    days = [d.model_copy(update={"food_inr": 700}) for d in old.days]
+    new = old.model_copy(update={"days": days})
+    answers, bodies = [as_form(old), as_form(new)], []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        bodies.append(req.content.decode())
+        return sse(answers[len(bodies) - 1])
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+        plan = await SarvamPlanner(http, "k").write(GOA, old.days, ["Other places"], [])
+    assert plan == new
+    assert "Palolem Beach" in bodies[0]
+    assert "Palolem Beach" not in bodies[1]
+    assert "This is the old plan again" in bodies[1]
+
+
+def test_a_plan_over_the_budget_loses_its_dearest_extras() -> None:
+    plan = itinerary()
+    day = plan.days[0]
+    yacht = day.activities[0].model_copy(update={"name": "Yacht", "cost_inr": 9000})
+    dear = day.model_copy(update={"activities": [yacht, *day.activities]})
+    over = plan.model_copy(update={"days": [dear, plan.days[1]]})
+    assert over.within(5000) == plan
+    assert over.within(50000) == over
+    assert plan.within(100) == plan  # 3 activities a day stay
