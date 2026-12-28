@@ -61,6 +61,24 @@ def needs_new_plan(old: Trip, new: Trip) -> bool:
     return key(old) != key(new)
 
 
+def settle(ask: TripAsk, card: TripCard) -> TripAsk:
+    """Corrects a label that does not fit the rest of the answer. The model often mixes them up."""
+    old = card.trip
+    new = ask.trip.model_copy(update={"spend_goal_inr": old.spend_goal_inr})
+    if not card.days or ask.latest not in ("change", "details"):
+        return ask
+    if new.travellers != old.travellers or needs_new_plan(old, new):
+        return ask  # the notes changed, so the plan follows them anyway
+
+    total, amount = sum(d.total for d in card.days), ask.amount_inr
+    quoted = total * 0.9 <= amount <= total * 1.1
+    if amount > 0 and not quoted and amount != old.budget_per_person:
+        return ask.model_copy(update={"latest": "spend_more" if amount > total else "spend_less"})
+    if ask.latest == "details" and ask.change:
+        return ask.model_copy(update={"latest": "change"})  # no new detail, but a request
+    return ask
+
+
 def spend_goal(ask: TripAsk, card: TripCard) -> int:
     """What the plan should cost per person after this message, 0 = no wish.
 
@@ -136,7 +154,7 @@ class TripKeeper:
 
     async def _update(self, messages: Sequence[ChatMessage]) -> None:
         t0 = time.monotonic()
-        ask = await self._planner.understand(messages, self.card.trip)
+        ask = settle(await self._planner.understand(messages, self.card.trip), self.card)
         if ask.latest == "spend_more" and ask.amount_inr > ask.trip.budget_per_person > 0:
             # "20,000 is fine too" raises the budget, even if the model kept the old one
             more = {"budget_inr": ask.amount_inr, "budget_scope": "per_person_total"}
