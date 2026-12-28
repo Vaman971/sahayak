@@ -27,7 +27,7 @@ class TavilySearch:
     async def search(self, query: str) -> list[SearchResult]:
         if query in self._cache:
             return self._cache[query]
-        body = {"query": query, " search_depth": "basic", "max_result": 4}
+        body = {"query": query, "search_depth": "basic", "max_results": 4}
         r = await self._http.post(self._url, json=body, headers=self._header)
         if r.status_code != 200:
             raise RuntimeError(f"ravily {r.status_code}: {r.text[:200]}")

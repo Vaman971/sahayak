@@ -81,6 +81,12 @@ def sse(text: str) -> httpx.Response:
     return httpx.Response(200, text="".join(lines) + "data: [DONE]\n\n")
 
 
+def as_form(plan: Itinerary) -> str:
+    """The plan the way the model writes it: one key per day."""
+    data = plan.model_dump()
+    return json.dumps({**data, "days": {f"day_{d['day']}": d for d in data["days"]}})
+
+
 async def ask_model(answers: list[str]) -> tuple[Itinerary, list[dict[str, object]]]:
     bodies: list[dict[str, object]] = []
 
@@ -94,22 +100,39 @@ async def ask_model(answers: list[str]) -> tuple[Itinerary, list[dict[str, objec
     return plan, bodies
 
 
-async def test_endless_blank_output_is_cut_and_retried_without_strict_mode() -> None:
-    good = itinerary().model_dump_json()
+async def test_blank_and_cut_off_answers_are_retried_in_strict_mode() -> None:
+    good = as_form(itinerary())
     stuck = '{"days":' + "\n  " * 5000
-    plan, bodies = await ask_model([stuck, f"Here it is:\n```json\n{good}\n```"])
+    plan, bodies = await ask_model([stuck, good[:300], good])
     assert plan == itinerary()
-    assert "response_format" in bodies[0]
+    assert all("response_format" in b for b in bodies)
+    assert [b["temperature"] for b in bodies] == [0.2, 0.6, 0.8]
     assert "$ref" not in json.dumps(bodies[0])
     assert "[1] Fort guide" in json.dumps(bodies[0])
-    assert "response_format" not in bodies[1]
+
+
+async def test_schema_asks_for_exactly_the_days_of_the_trip() -> None:
+    _, bodies = await ask_model([as_form(itinerary())])
+    schema = bodies[0]["response_format"]["json_schema"]["schema"]  # type: ignore[index]
+    days = schema["properties"]["days"]
+    assert days["required"] == [f"day_{n}" for n in range(1, GOA.num_days + 1)]
+    assert days["additionalProperties"] is False
+
+
+async def test_plan_is_kept_when_the_fix_keeps_failing() -> None:
+    full = itinerary()
+    empty = full.days[1].model_copy(update={"activities": []})
+    broken = full.model_copy(update={"days": [full.days[0], empty]})
+    plan, bodies = await ask_model([as_form(broken), "", "", ""])
+    assert plan == broken
+    assert len(bodies) == 4
 
 
 async def test_empty_day_is_sent_back_to_be_fixed() -> None:
     full = itinerary()
     empty = full.days[1].model_copy(update={"activities": []})
     broken = full.model_copy(update={"days": [full.days[0], empty]})
-    plan, bodies = await ask_model([broken.model_dump_json(), full.model_dump_json()])
+    plan, bodies = await ask_model([as_form(broken), as_form(full)])
     assert plan == full
     assert "Day 2 has 0 activities" in json.dumps(bodies[1])
 
