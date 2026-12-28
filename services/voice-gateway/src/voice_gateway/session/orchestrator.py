@@ -8,20 +8,24 @@ from sahayak_core.logging import get_logger
 
 from voice_gateway.audio.format import PCM16_16K_MONO, AudioFormat
 from voice_gateway.audio.framing import FrameAssembler
+from voice_gateway.languages import NAMES
 from voice_gateway.ports.asr import ASRPort
 from voice_gateway.ports.client import (
     AgentText,
     ClientPort,
+    LanguageChanged,
     StateChanged,
     TurnLatency,
     UserTranscript,
 )
 from voice_gateway.ports.llm import ChatMessage, LLMPort
-from voice_gateway.ports.planner import PlannerPort, TripCard
+from voice_gateway.ports.planner import PlannerPort, TripCard, spend_of
+from voice_gateway.ports.romanise import RomaniserPort
 from voice_gateway.ports.search import SearchPort
 from voice_gateway.ports.tts import TTSPort
 from voice_gateway.ports.vad import VadEvent, VADPort
 from voice_gateway.prompts.render import render
+from voice_gateway.session.captions import Captions
 from voice_gateway.session.chunker import clauses
 from voice_gateway.session.events import (
     Action,
@@ -37,6 +41,7 @@ from voice_gateway.session.events import (
     StartReply,
     TranscriptFinal,
 )
+from voice_gateway.session.language import LanguagePicker
 from voice_gateway.session.state import State, TurnStateMachine
 from voice_gateway.session.trip import TripKeeper
 
@@ -54,6 +59,7 @@ class SessionConfig:
     pace: bool = True
     endpoint_ms: int = 500  # must match the VAD's end hangover
     clause_min_char: int = 30
+    language: str = "hi-IN"  # until the caller has said something
 
 
 SESSION = SessionConfig()
@@ -118,6 +124,7 @@ class CallSession:
         tts: TTSPort,
         planner: PlannerPort,
         search: SearchPort,
+        romaniser: RomaniserPort,
         card: TripCard | None = None,
         config: SessionConfig = SESSION,
         fmt: AudioFormat = PCM16_16K_MONO,
@@ -141,6 +148,8 @@ class CallSession:
         self._history: list[ChatMessage] = []
         self._tasks: set[asyncio.Task[None]] = set()
         self._barged_in = False
+        self._captions = Captions(romaniser, client.notify)
+        self._language = LanguagePicker(config.language)
         self._trip = TripKeeper(planner, search, client.notify, card)
         self._trip_task: asyncio.Task[None] | None = None
         self.dropped_frames = 0
@@ -172,6 +181,7 @@ class CallSession:
         try:
             async with asyncio.TaskGroup() as tg:
                 self._playout_task = tg.create_task(self._playout_loop(), name="playout")
+                self._spawn(self._captions.run(), "captions")
                 tg.create_task(self._control_loop(), name="control")
         finally:
             for turn in self._tasks:
@@ -271,6 +281,7 @@ class CallSession:
                 turn.reply_task = self._spawn(self._run_reply(turn, text), f"reply-{tid}")
             case CancelTurn(turn_id=tid):
                 self._cancelled.add(tid)
+                self._captions.cancel(tid)
                 self._barged_in = True
                 if tid in self._turns:
                     self._turns.pop(tid).cancel()
@@ -294,18 +305,32 @@ class CallSession:
                 yield frame
 
         parts: list[str] = []
+        language: str | None = None
+        confidence: float | None = None
         try:
             async for t in self._asr.stream(audio()):
                 if t.is_final:
                     parts.append(t.text)
+                    language, confidence = t.language, t.language_confidence
         except Exception:  # Cancelled Error is BaseException, so it still propogates
             log.exception("asr.failed", turn_id=turn.turn_id)
 
         text = " ".join(parts).strip()
         turn.marks["transcript"] = time.monotonic()
         if text:
-            await self._client.notify(UserTranscript(turn.turn_id, text))
+            await self._hear_language(text, language, confidence)
+            self._captions.add(UserTranscript(turn.turn_id, text))
         self._post(TranscriptFinal(turn.turn_id, text))
+
+    async def _hear_language(
+        self, text: str, language: str | None, confidence: float | None
+    ) -> None:
+        before = self._language.current
+        now = self._language.hear(text, language, confidence)
+        if now != before:
+            log.info("language.changed", before=before, after=now, confidence=confidence)
+        if language is not None:
+            await self._client.notify(LanguageChanged(now))
 
     async def _run_reply(self, turn: Turn, user_text: str) -> None:
         tid = turn.turn_id
@@ -322,12 +347,12 @@ class CallSession:
         async def speakable() -> AsyncIterator[str]:
             async for clause in clauses(marked_tokens(), min_chars=self._cfg.clause_min_char):
                 spoken.append(clause)
-                await self._client.notify(AgentText(tid, clause))
+                self._captions.add(AgentText(tid, clause))
                 yield clause
 
         try:
             assembler = FrameAssembler(self._fmt.frame_bytes)
-            async for pcm in self._tts.synthesize(speakable()):
+            async for pcm in self._tts.synthesize(speakable(), self._language.current):
                 for frame in assembler.push(pcm):
                     await self._playout.put(_Frame(tid, frame))  # blocks when full: backpressure
 
@@ -356,6 +381,8 @@ class CallSession:
             missing=card.trip.missing,
             status=self._trip.status,
             days="\n".join(d.model_dump_json() for d in card.days),
+            spend=spend_of(card),
+            language=NAMES[self._language.current],
         )
         return [ChatMessage("system", system), *self._history]
 

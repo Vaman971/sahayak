@@ -23,14 +23,24 @@ async def test_saaras_streams_audio_and_returns_final() -> None:
         async for m in ws:
             got.append(m)
             if m == '{"event": "speech_end"}':
-                await ws.send(json.dumps({"event": "transcript.final", "text": "Goa जाना है"}))
+                await ws.send(
+                    json.dumps(
+                        {
+                            "event": "transcript.final",
+                            "text": "Goa जाना है",
+                            "language": "hi-IN",
+                            "language_confidence": 0.9,
+                        }
+                    )
+                )
 
     async with serve(server, "127.0.0.1", 0) as s:
         port = s.sockets[0].getsockname()[1]
         asr = SaarasASR("k", keyterms=["Goa"], base_url=f"ws://127.0.0.1:{port}")
-        out = [t.text async for t in asr.stream(agen([b"\x01\x00" * 320] * 3))]
+        heard = [t async for t in asr.stream(agen([b"\x01\x00" * 320] * 3))]
         await asyncio.sleep(0.05)
-    assert out == ["Goa जाना है"]
+    assert [t.text for t in heard] == ["Goa जाना है"]
+    assert (heard[0].language, heard[0].language_confidence) == ("hi-IN", 0.9)
     assert got[1:4] == [b"\x01\x00" * 320] * 3
 
 
@@ -50,10 +60,14 @@ async def test_llm_parses_sse_and_merges_interrupted_turns() -> None:
 
 
 async def test_bulbul_returns_audio_until_final() -> None:
+    configs: list[dict[str, object]] = []
+
     async def server(ws: ServerConnection) -> None:
         async for raw in ws:
             kind = json.loads(raw)["type"]
-            if kind == "text":
+            if kind == "config":
+                configs.append(json.loads(raw)["data"])
+            elif kind == "text":
                 audio = base64.b64encode(b"\x01\x02" * 100).decode()
                 await ws.send(json.dumps({"type": "audio", "data": {"audio": audio}}))
             elif kind == "flush":
@@ -62,6 +76,10 @@ async def test_bulbul_returns_audio_until_final() -> None:
     async with serve(server, "127.0.0.1", 0) as s:
         port = s.sockets[0].getsockname()[1]
         tts = BulbulTTS("k", base_url=f"ws://127.0.0.1:{port}")
-        out = [a async for a in tts.synthesize(agen(["ek", "do"]))]
+        out = [a async for a in tts.synthesize(agen(["Sure, சரி", "do"]), "en-IN")]
         await asyncio.sleep(0.05)
     assert out == [b"\x01\x02" * 100] * 2
+    assert len(configs) == 1
+    assert configs[0]["language_code"] == "ta-IN"  # the script wins
+    assert configs[0]["speaker"] == "nila_ta_customer"
+    assert configs[0]["pace"] == 1.1

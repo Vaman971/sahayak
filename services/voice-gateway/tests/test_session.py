@@ -5,6 +5,7 @@ import numpy as np
 from voice_gateway.adapters.fakes.asr import ScriptedASR
 from voice_gateway.adapters.fakes.llm import FakeLLM
 from voice_gateway.adapters.fakes.planner import FakePlanner
+from voice_gateway.adapters.fakes.romanise import FakeRomaniser
 from voice_gateway.adapters.fakes.search import FakeSearch
 from voice_gateway.adapters.fakes.tts import ToneTTS
 from voice_gateway.adapters.vad.energy import energy_vad
@@ -56,6 +57,7 @@ def make_session(
         config=SessionConfig(pace=pace),
         planner=FakePlanner(0.01),
         search=FakeSearch(),
+        romaniser=FakeRomaniser(),
     )
 
 

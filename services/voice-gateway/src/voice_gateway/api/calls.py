@@ -164,8 +164,9 @@ async def _run_agent(
         tts=pipeline.tts(),
         planner=pipeline.planner(),
         search=pipeline.search(),
+        romaniser=pipeline.romaniser(),
         card=card,
-        config=SessionConfig(endpoint_ms=vad.end_handover_ms),
+        config=SessionConfig(endpoint_ms=vad.end_handover_ms, language=get_settings().tts_language),
     )
 
     stopped = False
