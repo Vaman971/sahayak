@@ -59,3 +59,9 @@ First working version: a live Hinglish voice call that plans a trip.
 - Punjabi has a male voice; every other language has a female one.
 - A trip card saved in the browser by 0.2.0 is not shown.
 - Estimated prices are rough. Check them before booking.
+
+## [0.3.1] - 2026-12-28
+
+### Fixed
+- The agent promised an updated plan when the caller only said thank you.
+- The agent now says goodbye and ends the call when the caller is done.
