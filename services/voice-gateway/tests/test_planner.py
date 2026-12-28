@@ -260,6 +260,7 @@ def test_spend_is_added_up_per_day_and_compared_with_the_budget() -> None:
         days="x",
         spend=spend,
         language="Tamil",
+        end_mark="[END]",
     )
     assert "Day 2: about 1800 rupees\nWhole trip: about 3600 rupees of a budget of 20000" in said
     assert "Reply in Tamil" in said

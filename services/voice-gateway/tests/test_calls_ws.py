@@ -2,6 +2,7 @@ import pytest
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 from voice_gateway.main import create_app
+from voice_gateway.session.orchestrator import CallSession
 
 START = {
     "type": "start",
@@ -67,3 +68,17 @@ def test_agent_mode_smoke() -> None:
         ws.send_json({"type": "stop"})
         assert ws.receive_json() == {"type": "pong", "t": 1.0}
         assert ws.receive_json()["frames"] == 10
+
+
+def test_the_socket_closes_when_the_agent_hangs_up(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def goodbye(self: CallSession) -> None:
+        self.hung_up = True
+
+    monkeypatch.setattr(CallSession, "run", goodbye)
+    with TestClient(create_app()) as client, client.websocket_connect("/v1/calls/ws") as ws:
+        ws.send_json({**START, "mode": "agent"})
+        assert ws.receive_json()["type"] == "ready"
+        assert ws.receive_json()["type"] == "summary"  # and the caller never sent "stop"
+        with pytest.raises(WebSocketDisconnect) as exc:
+            ws.receive_text()
+        assert exc.value.code == 1000

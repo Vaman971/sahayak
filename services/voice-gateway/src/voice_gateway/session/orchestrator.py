@@ -41,6 +41,7 @@ from voice_gateway.session.events import (
     StartReply,
     TranscriptFinal,
 )
+from voice_gateway.session.goodbye import MARK, without_mark
 from voice_gateway.session.language import LanguagePicker
 from voice_gateway.session.state import State, TurnStateMachine
 from voice_gateway.session.trip import TripKeeper
@@ -59,6 +60,7 @@ class SessionConfig:
     pace: bool = True
     endpoint_ms: int = 500  # must match the VAD's end hangover
     clause_min_char: int = 30
+    hang_up_after_s: float = 1.2  # lets the browser play the last words, and the caller object
     language: str = "hi-IN"  # until the caller has said something
 
 
@@ -152,6 +154,8 @@ class CallSession:
         self._language = LanguagePicker(config.language)
         self._trip = TripKeeper(planner, search, client.notify, card)
         self._trip_task: asyncio.Task[None] | None = None
+        self._goodbyes: set[int] = set()  # turns whose reply says goodbye
+        self.hung_up = False  # True if the agent ended the call
         self.dropped_frames = 0
 
     @property
@@ -245,11 +249,24 @@ class CallSession:
         for action in self._sm.handle(event):
             await self._apply(action)
 
+        if isinstance(event, ReplyFinished) and event.turn_id in self._goodbyes:
+            self._spawn(self._hang_up(event.turn_id), "hang-up")
+
         self._vad.agent_speaking = self._sm.state is State.SPEAKING
 
         if self._sm.state is not before:
             log.info("turn.state", before=before, after=self._sm.state, turn_id=self._sm.turn_id)
             await self._client.notify(StateChanged(self._sm.state.value, self._sm.turn_id))
+
+    async def _hang_up(self, tid: int) -> None:
+        await asyncio.sleep(self._cfg.hang_up_after_s)
+        if self._sm.turn_id != tid:
+            return  # the caller spoke again: the call goes on
+        if self._trip.status == "writing":
+            return  # hanging up now would lose the plan
+        log.info("session.hang_up", turn_id=tid)
+        self.hung_up = True
+        self.close()
 
     def _settle_transcript(self, event: TranscriptFinal) -> TranscriptFinal | None:
         if event.turn_id != self._sm.turn_id:
@@ -345,7 +362,8 @@ class CallSession:
                 yield tok
 
         async def speakable() -> AsyncIterator[str]:
-            async for clause in clauses(marked_tokens(), min_chars=self._cfg.clause_min_char):
+            reply = without_mark(marked_tokens(), lambda: self._goodbyes.add(tid))
+            async for clause in clauses(reply, min_chars=self._cfg.clause_min_char):
                 spoken.append(clause)
                 self._captions.add(AgentText(tid, clause))
                 yield clause
@@ -383,6 +401,7 @@ class CallSession:
             days="\n".join(d.model_dump_json() for d in card.days),
             spend=spend_of(card),
             language=NAMES[self._language.current],
+            end_mark=MARK,
         )
         return [ChatMessage("system", system), *self._history]
 
