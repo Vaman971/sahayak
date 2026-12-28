@@ -1,4 +1,4 @@
-# 0005: Draft the card first, then check it on the web
+# 0006: Draft the card first, then check it on the web
 
 - Status: accepted
 - Date: 2026-12-27

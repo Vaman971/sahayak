@@ -24,7 +24,7 @@ First working version: a live Hinglish voice call that plans a trip.
 - Public deployment: Dockerfile, Render blueprint, and limits on calls and call length.
 
 ### Changed
-- The planner first notes what the caller wants, then writes the plan once (ADR 0006).
+- The planner first notes what the caller wants, then writes the plan once (ADR 0007).
 - The gateway now serves the web page itself.
 
 ### Fixed

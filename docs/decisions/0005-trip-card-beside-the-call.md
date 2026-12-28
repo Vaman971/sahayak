@@ -1,4 +1,4 @@
-# 0004: A second model keeps the trip card, beside the call
+# 0005: A second model keeps the trip card, beside the call
 
 - Status: accepted
 - Date: 2026-12-26

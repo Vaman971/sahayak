@@ -373,3 +373,12 @@ def test_a_plan_over_the_budget_loses_its_dearest_extras() -> None:
     assert over.within(5000) == plan
     assert over.within(50000) == over
     assert plan.within(100) == plan  # 3 activities a day stay
+
+
+async def test_offering_more_than_the_budget_raises_the_budget() -> None:
+    small = GOA.model_copy(update={"budget_inr": 15000, "budget_scope": "per_person_total"})
+    trip, planner, _ = keeper([hears(small), hears(small, "spend_more", 20000)])
+    await say(trip)
+    await say(trip, "20,000 bhi chalega")
+    written = planner.writes[-1][0]
+    assert (written.budget_per_person, written.spend_goal_inr) == (20000, 20000)
