@@ -1,0 +1,30 @@
+services:
+  - type: web
+    name: sahayak
+    runtime: docker
+    plan: free
+    region: singapore
+    branch: main
+    healthCheckPath: /healthz
+    envVars:
+      - key: SAHAYAK_ENV
+        value: prod
+      - key: SAHAYAK_PIPELINE
+        value: sarvam
+      - key: SAHAYAK_LOG_JSON
+        value: "true"
+      - key: SAHAYAK_RECORD_CALLS
+        value: "false"
+      - key: SAHAYAK_MAX_CALL_SECONDS
+        value: "300"
+      - key: SAHAYAK_MAX_LIVE_CALLS
+        value: "2"
+      - key: SAHAYAK_CALLS_PER_IP_HOUR
+        value: "6"
+      - key: SAHAYAK_CALLS_PER_DAY
+        value: "80"
+      - key: SAHAYAK_SARVAM_API_KEY
+        sync: false # typed into the dashboard, never stored in the repo
+      - key: SAHAYAK_TAVILY_API_KEY
+        sync: false
+  
