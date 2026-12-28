@@ -34,3 +34,28 @@ First working version: a live Hinglish voice call that plans a trip.
 
 ### Known issues
 - Narrowing a plan to a smaller area can take about 9 seconds and overfill the days.
+
+## [0.3.0] - 2026-12-28
+
+### Added
+- The agent replies in the caller's language: Hindi, English, Bengali, Gujarati, Kannada, Malayalam, Marathi, Odia, Punjabi, Tamil or Telugu, also mixed with English (ADR 0008).
+- Rough spend per person for each day and the whole trip, compared with the budget. It covers activities, food and local travel, not the hotel or the journey there.
+- Budgets for single days, such as "4000 on day 1, 5000 on day 2".
+- Prices from a web page and our own estimates (marked `~`) look different on the card.
+
+### Changed
+- The voice is calmer, more professional and slightly faster.
+- The chat is always in English letters, for example `badhiya`. The words are not translated.
+- The page keeps its sketchbook look, with day tabs, a spend bar and a layout for phones. Long trips scroll inside the card.
+- The client is split into small files under `client/js` and `client/css`.
+
+### Fixed
+- Asking for costs did not update the card.
+- The agent promised a new plan when none was being written.
+- Days could hold too many activities; the limit is now 4.
+- Browsers could keep running an old copy of the page after an update.
+
+### Known issues
+- Punjabi has a male voice; every other language has a female one.
+- A trip card saved in the browser by 0.2.0 is not shown.
+- Estimated prices are rough. Check them before booking.

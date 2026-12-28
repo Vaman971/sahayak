@@ -1,12 +1,22 @@
 import asyncio
 import json
 from collections.abc import AsyncIterator, Sequence
+from typing import Any
 from urllib.parse import urlencode
 
 from websockets.asyncio.client import ClientConnection
 
 from voice_gateway.adapters.sarvam.ws import close_soon, open_ws, stop
 from voice_gateway.ports.asr import Transcript
+
+
+def _transcript(msg: dict[str, Any], *, is_final: bool) -> Transcript:
+    return Transcript(
+        msg["text"],
+        is_final=is_final,
+        language=msg.get("language"),
+        language_confidence=msg.get("language_confidence"),
+    )
 
 
 class SaarasASR:
@@ -16,7 +26,7 @@ class SaarasASR:
         self,
         api_key: str,
         *,
-        language: str = "hi-IN",
+        language: str = "auto",
         mode: str = "codemix",
         keyterms: Sequence[str] = (),
         base_url: str = "wss://api.sarvam.ai",
@@ -49,9 +59,9 @@ class SaarasASR:
                 msg = json.loads(raw)
                 event = msg.get("event")
                 if event == "transcript.partial":
-                    yield Transcript(msg["text"], is_final=False, language=msg.get("language"))
+                    yield _transcript(msg, is_final=False)
                 elif event == "transcript.final":
-                    yield Transcript(msg["text"], is_final=True, language=msg.get("language"))
+                    yield _transcript(msg, is_final=True)
                     if ended.is_set():
                         return
                 elif event == "error" and msg.get("is_fatal", True):

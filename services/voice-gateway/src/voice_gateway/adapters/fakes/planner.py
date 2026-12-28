@@ -12,6 +12,8 @@ GOA = Trip(
     budget_inr=10000,
     budget_scope="per_person_per_day",
     preferences=["Vegetarian"],
+    day_budgets=[],
+    use_full_budget=False,
 )
 _PLACES = {
     "Palolem": ["Palolem Beach", "Veg thali by the beach", "Sunset kayaking"],
@@ -24,8 +26,17 @@ def itinerary(source: int = 0) -> Itinerary:
         {
             "day": n,
             "area": area,
+            "food_inr": 500,
+            "local_travel_inr": 400,
             "activities": [
-                {"time": t, "name": p, "tip": "Go early", "cost_inr": 300, "source": source}
+                {
+                    "time": t,
+                    "name": p,
+                    "tip": "Go early",
+                    "cost_inr": 300,
+                    "cost_quoted": source > 0,
+                    "source": source,
+                }
                 for t, p in zip(("Morning", "Afternoon", "Evening"), places, strict=True)
             ],
         }

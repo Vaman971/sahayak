@@ -2,6 +2,7 @@ import asyncio
 import time
 from collections.abc import Awaitable, Callable, Sequence
 from datetime import date
+from itertools import zip_longest
 
 from sahayak_core.logging import get_logger
 
@@ -19,29 +20,46 @@ SEARCH_TIMEOUT_S = 6.0
 def queries(plan: Trip) -> list[str]:
     month = date.today().strftime("%B %Y")
     prefs = " ".join(plan.preferences[:3])
+    if plan.use_full_budget:  # the usual searches find mostly free and cheap places
+        prefs = f"{prefs} fine dining".strip()
+        costs = f"{plan.destination} premium experiences cruise spa tour price per person"
+    else:
+        costs = f"{plan.destination} average cost per person per day food local transport rupees"
 
-    return [
+    found = [
         f"{plan.destination} {plan.num_days} day itinerary by area {month}",
         f"{plan.destination} places to visit entry fee and timings",
+        costs,
         f"best {prefs} restaurants in {plan.destination} price per person",
     ]
+    return found[::-1] if plan.use_full_budget else found  # the first ones get the most results
 
 
 def needs_new_plan(old: Trip, new: Trip) -> bool:
     def key(t: Trip) -> tuple[object, ...]:
         likes = frozenset(p.casefold() for p in t.preferences)
-        return t.destination.casefold(), t.num_days, t.budget_inr, t.budget_scope, likes
+        return (
+            t.destination.casefold(),
+            t.num_days,
+            t.budget_inr,
+            t.budget_scope,
+            t.day_budgets,
+            t.use_full_budget,
+            likes,
+        )
 
     return key(old) != key(new)
 
 
 def drop_bad_sources(days: Sequence[DayPlan], count: int) -> list[DayPlan]:
-    """The model may cite a result that does not exist. Those numbers become 0."""
+    """Without a real result behind it, a price is only our estimate."""
     return [
         d.model_copy(
             update={
                 "activities": [
-                    a if 0 <= a.source <= count else a.model_copy(update={"source": 0})
+                    a
+                    if 0 < a.source <= count
+                    else a.model_copy(update={"source": 0, "cost_quoted": False})
                     for a in d.activities
                 ]
             }
@@ -127,10 +145,12 @@ class TripKeeper:
                 log.warning("trip.search_failed", query=query, error=repr(e))
                 return []
 
+        found = await asyncio.gather(*(one(q) for q in queries(trip)))
         unique: dict[str, SearchResult] = {}
-        for hits in await asyncio.gather(*(one(q) for q in queries(trip))):
-            for hit in hits:
-                unique.setdefault(hit.url, hit)
+        for rank in zip_longest(*found):  # the best hit of every query first, then the second
+            for hit in rank:
+                if hit is not None:
+                    unique.setdefault(hit.url, hit)
         return list(unique.values())[:MAX_FACTS]
 
     async def _show(self, status: TripStatus) -> None:

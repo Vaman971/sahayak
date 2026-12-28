@@ -1,0 +1,12 @@
+/* The sketchbook: paper, ink and a few crayons. */
+:root {
+  --paper: #fbf6e9; --sheet: #fffdf6; --dot: #d9d0ba; --ink: #23211d; --soft: #625c50;
+  --yellow: #fde68a; --teal: #2a9d8f; --teal-ink: #1b6f66; --coral: #ef6f5e; --coral-ink: #a3352a;
+  --blue: #5b8def;
+  /* offset "crayon" shadows, as in the first sketch */
+  --shade-blue: #c5d4ee; --shade-orange: #fbcb93; --shade-teal: #a5dbd2;
+  --hand: "Kalam", "Comic Sans MS", cursive; --body: "Mukta", system-ui, sans-serif;
+  --line: 2px solid var(--ink); --thin: 1.5px solid var(--ink);
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px;
+  --text-s: 15px; --text: 17px; --text-l: 20px; --text-xl: 28px; --text-xxl: 44px;
+}

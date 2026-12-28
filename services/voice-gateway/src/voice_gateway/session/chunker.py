@@ -2,7 +2,7 @@ import re
 from collections.abc import AsyncIterator
 
 # Punctuation followed by whitespace: avoids splitting "4.5" or "Rs.500"
-_BOUNDARY = re.compile(r"[.!?|,;:]\s")
+_BOUNDARY = re.compile(r"[.!?|,;:।]\s")
 
 
 def _find_cut(buf: str, min_chars: int, max_chars: int) -> int | None:
