@@ -95,3 +95,13 @@ First working version: a live Hinglish voice call that plans a trip.
 
 ### Fixed
 - Offering more than the budget, such as "20,000 bhi chalega", could leave the old budget in place.
+
+## [0.3.4] - 2026-12-29
+
+### Fixed
+- Asking to spend more could be ignored when the model labelled the request wrongly.
+- A request to change the plan could be treated as small talk.
+- Amounts for single days could end slightly over the budget.
+
+### Known issues
+- "Spend more" can still miss the wanted amount now and then. Asking again fixes it.
