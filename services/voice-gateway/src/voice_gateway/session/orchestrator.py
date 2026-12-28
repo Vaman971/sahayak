@@ -12,13 +12,13 @@ from voice_gateway.ports.asr import ASRPort
 from voice_gateway.ports.client import (
     AgentText,
     ClientPort,
-    PlanUpdated,
     StateChanged,
     TurnLatency,
     UserTranscript,
 )
 from voice_gateway.ports.llm import ChatMessage, LLMPort
-from voice_gateway.ports.planner import EMPTY_PLAN, PlannerPort
+from voice_gateway.ports.planner import PlannerPort, TripCard
+from voice_gateway.ports.search import SearchPort
 from voice_gateway.ports.tts import TTSPort
 from voice_gateway.ports.vad import VadEvent, VADPort
 from voice_gateway.prompts.render import render
@@ -38,6 +38,7 @@ from voice_gateway.session.events import (
     TranscriptFinal,
 )
 from voice_gateway.session.state import State, TurnStateMachine
+from voice_gateway.session.trip import TripKeeper
 
 RESUME_NOTE = "[There was a noise but the caller said nothing. Continue from where you stopped.]"
 
@@ -115,7 +116,9 @@ class CallSession:
         asr: ASRPort,
         llm: LLMPort,
         tts: TTSPort,
-        planner: PlannerPort | None,
+        planner: PlannerPort,
+        search: SearchPort,
+        card: TripCard | None = None,
         config: SessionConfig = SESSION,
         fmt: AudioFormat = PCM16_16K_MONO,
     ) -> None:
@@ -135,15 +138,11 @@ class CallSession:
         )
         self._turns: dict[int, Turn] = {}
         self._cancelled: set[int] = set()
-        self._planner = planner
         self._history: list[ChatMessage] = []
         self._tasks: set[asyncio.Task[None]] = set()
         self._barged_in = False
-        self._plan = EMPTY_PLAN
-        self._plan_input: list[ChatMessage] | None = None
-        self._plan_task: asyncio.Task[None] | None = None
-        self._playout_task: asyncio.Task[None] | None = None
-
+        self._trip = TripKeeper(planner, search, client.notify, card)
+        self._trip_task: asyncio.Task[None] | None = None
         self.dropped_frames = 0
 
     @property
@@ -311,6 +310,8 @@ class CallSession:
     async def _run_reply(self, turn: Turn, user_text: str) -> None:
         tid = turn.turn_id
         self._history.append(ChatMessage("user", user_text))
+        if user_text != RESUME_NOTE:
+            self._update_trip()  # runs beside the reply, once per turn
         spoken: list[str] = []
 
         async def marked_tokens() -> AsyncIterator[str]:
@@ -320,8 +321,6 @@ class CallSession:
 
         async def speakable() -> AsyncIterator[str]:
             async for clause in clauses(marked_tokens(), min_chars=self._cfg.clause_min_char):
-                # The text is complete seconds before the audio is: update the card meanwhile.
-                self._schedule_plan([*self._history, ChatMessage("assistant", " ".join(spoken))])
                 spoken.append(clause)
                 await self._client.notify(AgentText(tid, clause))
                 yield clause
@@ -350,25 +349,20 @@ class CallSession:
         await self._playout.put(_EndOfReply(tid))
 
     def _llm_messages(self) -> list[ChatMessage]:
-        plan = self._plan.model_dump_json() if self._plan.destination else ""
-        return [ChatMessage("system", render("voice.j2", plan=plan)), *self._history]
+        card = self._trip.card
+        system = render(
+            "voice.j2",
+            trip=card.trip,
+            missing=card.trip.missing,
+            status=self._trip.status,
+            days="\n".join(d.model_dump_json() for d in card.days),
+        )
+        return [ChatMessage("system", system), *self._history]
 
-    def _schedule_plan(self, messages: list[ChatMessage]) -> None:
-        if self._planner is None:
-            return
-        self._plan_input = messages  # newest conversation wins
-        if self._plan_task is None or self._plan_task.done():
-            self._plan_task = self._spawn(self._run_planner(self._planner), "planner")
-
-    async def _run_planner(self, planner: PlannerPort) -> None:
-        while (messages := self._plan_input) is not None:
-            self._plan_input = None
-            t0 = time.monotonic()
-            plan = await planner.update(messages, self._plan)
-            log.info("plan.updated", ms=_ms(t0, time.monotonic()), days=len(plan.days))
-            if plan != self._plan:
-                self._plan = plan
-                await self._client.notify(PlanUpdated(plan))
+    def _update_trip(self) -> None:
+        self._trip.submit(list(self._history))
+        if self._trip_task is None or self._trip_task.done():
+            self._trip_task = self._spawn(self._trip.run(), "trip")
 
     # ----------------------------------------------------------------- playout
     async def _playout_loop(self) -> None:

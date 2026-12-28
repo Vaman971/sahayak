@@ -18,12 +18,18 @@ class Settings(BaseSettings):
     recordings_dir: Path = Path("recordings")
 
     sarvam_api_key: SecretStr | None = None
+    tavily_api_key: SecretStr | None = None
     redis_url: str = "redis://localhost:6379/0"
     database_url: str = "postgresql+asyncpg://sahayak:sahayak@localhost:5432/sahayak"
     pipeline: Literal["fakes", "sarvam"] = "fakes"
     asr_language: str = "hi-IN"
     tts_language: str = "hi-IN"
     tts_speaker: str = "shubh_enhi_companion"
+    client_dir: Path = Path("client")
+    max_call_seconds: int = 600
+    max_live_calls: int = 0  # 0 = no limit; the public demo sets these
+    calls_per_ip_hour: int = 0
+    calls_per_day: int = 0
 
 
 @lru_cache

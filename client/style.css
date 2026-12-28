@@ -53,8 +53,20 @@ mark { background: linear-gradient(transparent 45%, var(--yellow) 45% 92%, trans
 .days { list-style: none; margin: 14px 0; padding: 0; display: grid; gap: 14px; }
 .days h3, .trip h3 { font-size: 20px; }
 .days ul, .packing { list-style: none; margin: 4px 0 0; padding: 0; }
-.packing { columns: 2; column-gap: 20px; }
-.trip label { display: flex; gap: 10px; align-items: baseline; padding: 3px 0; cursor: pointer; break-inside: avoid; }
+.packing { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); column-gap: 24px; }
+.pack { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.card-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.link-btn { font: 400 15px var(--body); background: none; border: 0; padding: 4px; color: var(--ink); text-decoration: underline; cursor: pointer; flex: none; }
+.link-btn:disabled { visibility: hidden; }
+.notes { margin: 0 0 6px 26px; font-size: 15px; line-height: 1.4; color: var(--soft); }
+.trip a { color: #1b6f66; font-size: 15px; }
+.trip-status { margin: 8px 0 0; color: #1b6f66; font-size: 15px; }
+.trip-status:empty { display: none; }
+.trip-status[data-status="writing"] { animation: breathe 1.6s ease-in-out infinite; }
+.trip-status[data-status="failed"] { color: #a3352a; }
+.days.old { opacity: 0.4; }
+@keyframes breathe { 50% { opacity: 0.45; } }
+.trip label { display: flex; gap: 10px; align-items: baseline; padding: 3px 0; cursor: pointer;}
 .trip input { accent-color: var(--teal); width: 16px; height: 16px; translate: 0 2px; flex: none; }
 .trip input:checked + span { text-decoration: line-through; color: var(--soft); }
 .fresh { animation: fresh 1.2s ease-out; }
