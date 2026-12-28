@@ -1,4 +1,4 @@
-import { renderTrip } from "./trip.js";
+import { clearTrip, currentCard, renderTrip } from "./trip.js";
 
 // "make client" serves the page on 5173; in production page and gateway share one origin.
 const WS_URL = location.port === "5173"
@@ -26,6 +26,7 @@ let ctx, ws, stream, pingTimer, gapTimer;
 let state = "idle";
 let lastCapture = 0;
 let maxGap = 0;
+let notice = ""; // why the server ended or refused the call
 
 function setState(s) {
   state = s;
@@ -38,6 +39,7 @@ function setButton(live) {
   $("call").textContent = live ? "End call" : "Start talking";
   $("call").classList.toggle("live", live);
   $("call").disabled = false;
+  $("new-trip").disabled = live; // the server holds the card during a call
 }
 
 function pulse(buf) {
@@ -98,6 +100,7 @@ async function start() {
   ws.onopen = () => ws.send(JSON.stringify({
     type: "start", sample_rate: SAMPLE_RATE, encoding: "pcm_s16le", frame_ms: FRAME_MS,
     mode: $("mode").value,
+    card: currentCard(),
   }));
 
   let speakingTurn = 0;
@@ -133,9 +136,14 @@ async function start() {
       speakingTurn = msg.turn_id;
       say("agent", msg.turn_id, msg.text);
     },
+    error(msg) {
+      notice = msg.message;
+      log(`error ${msg.code}: ${msg.message}`);
+    },
     plan(msg) {
-      renderTrip(msg.plan);
-      log(`plan: ${msg.plan.destination || "-"}, ${msg.plan.days.length} days`);
+      renderTrip(msg.card, msg.status);
+      const { trip, days, sources } = msg.card;
+      log(`trip ${msg.status}: ${trip.destination || "-"}, ${trip.num_days} days, budget ${trip.budget_inr} ${trip.budget_scope}, activities ${days.map((d) => d.activities.length).join("/") || "-"}, ${sources.length} sources`);
     },
     latency: (msg) => log(`latency[${msg.turn_id}] asr ${msg.asr_ms} · llm ${msg.llm_ms} · tts ${msg.tts_ms} · total ${msg.total_ms} ms (+${msg.endpoint_ms} endpoint)`),
   };
@@ -164,6 +172,8 @@ function cleanup() {
   ws = undefined;
   setState("idle");
   setButton(false);
+  if (notice) $("state").textContent = notice;
+  notice = "";
 }
 
 $("call").onclick = () => {
@@ -181,3 +191,5 @@ $("call").onclick = () => {
   });
 };
 $("dsp").checked = true; // the agent speaks: cancel its echo by default
+$("new-trip").onclick = clearTrip;
+renderTrip(currentCard()); // bring back the trip from the last visit

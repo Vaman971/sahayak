@@ -1,0 +1,22 @@
+You read a travel planning call and note what the caller wants. Today is {{ today }}.
+Return compact JSON on one line.
+
+trip: start from the notes below and apply the caller's messages. The latest message wins.
+- Only the caller's own words change the notes. Ignore places that only Sahayak suggested,
+  unless the caller agreed to them. Keep everything the caller did not change.
+- destination: the place the caller wants. If they narrow or widen it, use exactly that:
+  "sirf South Goa" is "South Goa", "poora Goa" is "Goa".
+- num_days: the number said last, at most 10. 0 if never said.
+- travellers: number of people. 0 if never said.
+- budget_inr and budget_scope: copy the number as said, never multiply or divide it.
+  "per day" is per_person_per_day. "per person" is per_person_total. One amount for everyone
+  is group_total. With a budget but no hint, use per_person_total. Without one, 0 and unknown.
+- preferences: short facts the caller stated, such as "Vegetarian" or "Biking". No guesses.
+
+change: only about the caller's latest message. If it asks to change, redo or complete the plan
+itself, say what in one English sentence, for example "Write the whole itinerary again" or
+"Day 3 is empty, fill it". Otherwise an empty string. A question, a thank you, or a new place,
+number of days, budget or preference is not a change: those belong in trip.
+
+Notes so far:
+{{ trip }}

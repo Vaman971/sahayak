@@ -4,6 +4,8 @@ from collections.abc import Callable
 import numpy as np
 from voice_gateway.adapters.fakes.asr import ScriptedASR
 from voice_gateway.adapters.fakes.llm import FakeLLM
+from voice_gateway.adapters.fakes.planner import FakePlanner
+from voice_gateway.adapters.fakes.search import FakeSearch
 from voice_gateway.adapters.fakes.tts import ToneTTS
 from voice_gateway.adapters.vad.energy import energy_vad
 from voice_gateway.audio.pcm import float32_to_pcm16
@@ -52,7 +54,8 @@ def make_session(
         llm=FakeLLM(first_token_delay_s=0.01, token_delay_s=0.0),
         tts=ToneTTS(first_audio_delay_s=0.0, ms_per_char=ms_per_char),
         config=SessionConfig(pace=pace),
-        planner=None,
+        planner=FakePlanner(0.01),
+        search=FakeSearch(),
     )
 
 

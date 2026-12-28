@@ -9,6 +9,7 @@ from pydantic import BaseModel, ValidationError
 from sahayak_core.config import Settings, get_settings
 from sahayak_core.logging import get_logger
 
+from voice_gateway.api.limits import CallGate
 from voice_gateway.api.protocol import (
     CLIENT_MSG,
     ErrorMsg,
@@ -25,6 +26,7 @@ from voice_gateway.audio.framing import FrameAssembler
 from voice_gateway.audio.meter import LevelMeter
 from voice_gateway.audio.recorder import WavRecorder
 from voice_gateway.pipeline import Pipeline
+from voice_gateway.ports.planner import TripCard
 from voice_gateway.session.orchestrator import CallSession, SessionConfig
 
 router = APIRouter()
@@ -36,6 +38,7 @@ METER_EVERY_FRAMES = 50  # 50 X 20 ms = 1s
 # App-level close codes live in 4000-4999 (RFC 6455 reserves lower ones)
 CLOSE_BAD_START = 4400
 CLOSE_START_TIMEOUT = 4408
+CLOSE_LIMIT = 4429
 
 
 class _InboundTap:
@@ -88,6 +91,10 @@ async def _await_start(ws: WebSocket) -> StartMsg | None:
     text = message.get("text")
     if text is None:
         await _close_with_error(ws, CLOSE_BAD_START, "bad_start", "first message must be JSON text")
+        return None
+
+    if len(text) > 50_000:
+        await _close_with_error(ws, CLOSE_BAD_START, "bad_start", "start message is too large")
         return None
 
     try:
@@ -144,7 +151,7 @@ async def _run_echo(ws: WebSocket, client: WebSocketClient, tap: _InboundTap) ->
 
 
 async def _run_agent(
-    ws: WebSocket, client: WebSocketClient, tap: _InboundTap, call_id: str
+    ws: WebSocket, client: WebSocketClient, tap: _InboundTap, call_id: str, card: TripCard | None
 ) -> bool:
     pipeline: Pipeline = ws.app.state.pipeline
     vad = pipeline.vad()
@@ -156,6 +163,8 @@ async def _run_agent(
         llm=pipeline.llm(),
         tts=pipeline.tts(),
         planner=pipeline.planner(),
+        search=pipeline.search(),
+        card=card,
         config=SessionConfig(endpoint_ms=vad.end_handover_ms),
     )
 
@@ -166,11 +175,17 @@ async def _run_agent(
         session.push_audio(frame)
 
     async def recieve() -> None:
-        nonlocal stopped  # accessing the variable at line 162
+        nonlocal stopped
+        limit = get_settings().max_call_seconds
         try:
-            stopped = await _receive_audio(ws, on_frame, client.send_model)
+            async with asyncio.timeout(limit):
+                stopped = await _receive_audio(ws, on_frame, client.send_model)
+        except TimeoutError:
+            stopped = True
+            text = f"This demo call reached its {limit // 60} minute limit. Your plan is saved."
+            await client.send_model(ErrorMsg(code="time_limit", message=text))
         finally:
-            session.close()  # recieved ending always shuts the session down
+            session.close()  # receiver ending always shuts the session down
 
     # TaskGroup runs the: session and the receiver as siblings.
     # If either crashes, the group cancels the other and re-raises.
@@ -197,6 +212,13 @@ async def call_ws(ws: WebSocket) -> None:
         if start is None:
             return
 
+        gate: CallGate = ws.app.state.gate
+        ip = ws.client.host if ws.client else "unknown"
+        if (refusal := gate.enter(ip)) is not None:
+            log.warning("call.refused", reason=refusal)
+            await _close_with_error(ws, CLOSE_LIMIT, "limit", refusal)
+            return
+
         tap = _InboundTap(settings)
         client = WebSocketClient(ws)
         t0 = time.monotonic()
@@ -209,10 +231,11 @@ async def call_ws(ws: WebSocket) -> None:
             if start.mode == "echo":
                 stopped = await _run_echo(ws, client, tap)
             else:
-                stopped = await _run_agent(ws, client, tap, call_id)
+                stopped = await _run_agent(ws, client, tap, call_id, start.card)
         except WebSocketDisconnect:
             pass
         finally:
+            gate.leave()
             wall = round(time.monotonic() - t0, 2)
             log.info(
                 "call.ended", frames=tap.frames, audio_seconds=tap.audio_seconds, wall_seconds=wall
