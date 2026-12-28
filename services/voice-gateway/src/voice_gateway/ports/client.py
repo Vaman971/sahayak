@@ -25,6 +25,11 @@ class AgentText:
 
 
 @dataclass(frozen=True, slots=True)
+class LanguageChanged:
+    language: str  # code, such as "ta-IN"
+
+
+@dataclass(frozen=True, slots=True)
 class PlanUpdated:
     card: TripCard
     status: TripStatus
@@ -40,7 +45,7 @@ class TurnLatency:
     total_ms: float  # speech end -> first audio frame sent
 
 
-Notice = StateChanged | UserTranscript | AgentText | TurnLatency | PlanUpdated
+Notice = StateChanged | UserTranscript | AgentText | TurnLatency | PlanUpdated | LanguageChanged
 
 
 class ClientPort(Protocol):

@@ -21,3 +21,9 @@ async def test_healthz_returns_ok(client: AsyncClient) -> None:
 async def test_readyz_returns_ready(client: AsyncClient) -> None:
     request = await client.get("/readyz")
     assert request.status_code == 200
+
+
+async def test_page_is_always_checked_for_a_new_version(client: AsyncClient) -> None:
+    request = await client.get("/")
+    assert request.status_code == 200
+    assert request.headers["cache-control"] == "no-cache"

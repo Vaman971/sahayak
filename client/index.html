@@ -2,46 +2,104 @@
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#fbf6e9" />
   <title>Sahayak · Voice travel planner</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Kalam:wght@400;700&family=Mukta:wght@400;600&display=swap" />
-  <link rel="stylesheet" href="./style.css" />
+  <link rel="stylesheet" href="./css/tokens.css" />
+  <link rel="stylesheet" href="./css/base.css" />
+  <link rel="stylesheet" href="./css/call.css" />
+  <link rel="stylesheet" href="./css/trip.css" />
 </head>
 <body>
+  <!-- Hand-drawn doodles, used below with <use>. -->
+  <svg width="0" height="0" class="defs" aria-hidden="true">
+    <symbol id="palm" viewBox="0 0 120 130">
+      <path d="M22 118q36-20 78 0z" fill="#f6d58a" />
+      <path d="M57 112c5-26 4-44-2-66l9-2c8 24 9 44 5 68z" fill="#c98d56" />
+      <path d="M59 96l10-1M60 82l10-2M59 68l8-3" fill="none" />
+      <path d="M60 46C44 28 24 30 12 46c16-6 32-6 48 0zM60 46C52 22 36 12 18 16c18 6 30 14 42 30zM60 46c0-22 14-34 34-32-14 6-24 16-34 32zM60 46c16-14 36-12 48 6-16-8-32-10-48-6zM60 46c14 0 26 10 28 28-8-12-16-20-28-28z" fill="#7cc08a" />
+      <circle cx="56" cy="50" r="5" fill="#a86b3c" /><circle cx="66" cy="51" r="5" fill="#a86b3c" />
+    </symbol>
+    <symbol id="plane" viewBox="0 0 120 80">
+      <path d="M8 46c24-4 52-14 78-28 12-6 24-6 26 0s-6 14-18 18C68 46 42 56 20 58z" fill="#fff" />
+      <path d="M52 40 26 18l10-2 40 14zM62 46l6 28 10-4 6-32z" fill="#a9cdf2" />
+      <path d="M12 46 4 26l9-1 13 17z" fill="#a9cdf2" />
+      <path d="M94 20q8 0 10 5M60 36h1M69 32h1M78 28h1" fill="none" />
+    </symbol>
+    <symbol id="suitcase" viewBox="0 0 110 100">
+      <path d="M40 24V12q0-5 5-5h20q5 0 5 5v12" fill="none" />
+      <rect x="10" y="24" width="90" height="64" rx="9" fill="#d29a63" />
+      <path d="M28 24v64M82 24v64" fill="none" />
+      <rect x="38" y="36" width="18" height="13" rx="2" fill="#fde68a" transform="rotate(-8 47 42)" />
+      <rect x="55" y="58" width="19" height="13" rx="2" fill="#f7a99c" transform="rotate(7 64 64)" />
+      <path d="M24 88v6M86 88v6" fill="none" />
+    </symbol>
+    <symbol id="spark" viewBox="0 0 24 24">
+      <path d="M12 1.5q1.6 8.6 9.5 10.5-7.9 1.9-9.5 10.5Q10.4 13.9 2.5 12 10.4 10.1 12 1.5z" fill="#fcd34d" />
+    </symbol>
+    <symbol id="mic" viewBox="0 0 24 24">
+      <rect x="8.500" y="2.500" width="7" height="12" rx="3.500" fill="currentColor" stroke="none" />
+      <path d="M5 11.500a7 7 0 0 0 14 0M12 18.500v3M8.500 21.500h7" fill="none" />
+    </symbol>
+  </svg>
+
   <header>
-    <h1>Sahayak</h1>
-    <p>Bolo, trip plan ho jayegi. Hindi, English, or both in one sentence.</p>
+    <svg class="doodle plane" aria-hidden="true"><use href="#plane" /></svg>
+    <div>
+      <h1>Sahayak</h1>
+      <p>Plan a trip by talking, in Hindi, English, Tamil and eight more Indian languages.</p>
+    </div>
+    <svg class="doodle palm" aria-hidden="true"><use href="#palm" /></svg>
   </header>
 
   <main>
-    <section class="call" aria-label="Voice call">
-      <div id="orb" class="orb" data-state="idle"><span></span></div>
-      <p id="state" class="state" role="status">Tap to start talking</p>
-      <button id="call" class="call-btn">Start talking</button>
-      <div id="chat" class="chat" aria-live="polite">
+    <section class="sheet call" aria-label="Voice call">
+      <div id="orb" class="orb" data-state="idle">
+        <canvas id="wave" aria-hidden="true"></canvas>
+        <span class="ball"></span>
+        <canvas id="bars" aria-hidden="true"></canvas>
+        <svg class="doodle s1" aria-hidden="true"><use href="#spark" /></svg>
+        <svg class="doodle s2" aria-hidden="true"><use href="#spark" /></svg>
+      </div>
+      <p class="state"><span id="state" role="status">Tap the mic to start</span> <span id="language" class="language" hidden></span></p>
+
+      <div id="chat" class="chat" tabindex="0" role="log" aria-label="Conversation">
         <p class="hint" id="hint">Try saying: “Goa ka 3 din ka New Year plan banao, sab veg hain, budget 15 hazaar per person.”</p>
+      </div>
+
+      <div class="dock">
+        <button id="call" class="mic-btn">
+          <svg aria-hidden="true"><use href="#mic" /></svg>
+          <span id="call-label">Start talking</span>
+        </button>
+        <p id="dock-note">Speak in any language you like</p>
       </div>
     </section>
 
-    <section class="trip" aria-label="Your trip">
+    <section class="sheet trip" aria-label="Your trip">
       <div id="empty" class="empty">
+        <svg class="doodle" aria-hidden="true"><use href="#suitcase" /></svg>
         <h2>Your trip</h2>
         <p>The plan writes itself here while you talk.</p>
       </div>
-      <div id="card" hidden>
+
+      <div id="card" class="card" hidden>
         <div class="card-head">
           <h2><mark id="title"></mark></h2>
           <button id="new-trip" class="link-btn">New trip</button>
         </div>
-        <p id="status" class="trip-status" role="status"></p>
         <p id="chips" class="chips"></p>
-        <ol id="days" class="days"></ol>
-        <div id="packing-box">
-          <h3>Pack this</h3>
-          <ul id="packing" class="packing"></ul>
+        <p id="status" class="trip-status" role="status"></p>
+        <div id="spend" class="spend" hidden>
+          <p class="pill"><b id="spend-total"></b> <span id="spend-budget"></span></p>
+          <div id="spend-bar" class="bar" role="img"><i></i></div>
+          <p class="fine">Activities, food and local travel. Hotel and the journey there are not included.</p>
         </div>
+        <div id="tabs" class="tabs" role="tablist" aria-label="Days and packing"></div>
+        <div id="panel" class="panel" role="tabpanel" tabindex="0"></div>
       </div>
     </section>
   </main>
@@ -53,8 +111,8 @@
       <label>Mode <select id="mode"><option value="agent" selected>agent</option><option value="echo">echo</option></select></label>
     </p>
     <p>RTT <b id="rtt">–</b> ms · mic gap <b id="capgap">–</b> ms · buffer <b id="buf">–</b> ms (min <b id="minbuf">–</b>) · underruns <b id="underruns">0</b></p>
-    <pre id="log"></pre>
+    <pre id="log" tabindex="0"></pre>
   </details>
-  <script type="module" src="./app.js"></script>
+  <script type="module" src="./js/main.js"></script>
 </body>
 </html>

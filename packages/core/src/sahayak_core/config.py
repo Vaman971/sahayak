@@ -22,9 +22,11 @@ class Settings(BaseSettings):
     redis_url: str = "redis://localhost:6379/0"
     database_url: str = "postgresql+asyncpg://sahayak:sahayak@localhost:5432/sahayak"
     pipeline: Literal["fakes", "sarvam"] = "fakes"
-    asr_language: str = "hi-IN"
-    tts_language: str = "hi-IN"
-    tts_speaker: str = "shubh_enhi_companion"
+    asr_language: str = "auto"
+    tts_language: str = "hi-IN"  # until the caller has said something
+    tts_speaker: str | None = None  # set it to use one Bulbul v4 speaker for every language
+    tts_pace: float = 1.1
+    tts_temperature: float = 0.4  # lower is calmer; Sarvam's default is 0.6
     client_dir: Path = Path("client")
     max_call_seconds: int = 600
     max_live_calls: int = 0  # 0 = no limit; the public demo sets these

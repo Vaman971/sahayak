@@ -1,0 +1,46 @@
+*, ::before, ::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0; min-height: 100dvh; color: var(--ink); font: var(--text)/1.5 var(--body);
+  background: var(--paper) radial-gradient(var(--dot) 1.2px, transparent 1.3px) 0 0 / 24px 24px;
+}
+h1, h2, h3, p { margin: 0; }
+h1, h2, h3 { font-family: var(--hand); line-height: 1.25; }
+button, select, input { font: inherit; color: inherit; }
+:focus-visible { outline: 3px solid var(--blue); outline-offset: 3px; border-radius: 6px; }
+
+.defs { position: absolute; }
+.doodle { flex: none; stroke: var(--ink); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; overflow: visible; pointer-events: none; }
+
+header { display: flex; justify-content: center; align-items: center; gap: var(--s6); height: 128px; padding: 0 var(--s5); text-align: center; }
+h1 { font-size: var(--text-xxl); line-height: 1.1; text-decoration: underline var(--coral) 4px; text-underline-offset: 6px; }
+header p { margin-top: var(--s3); color: var(--soft); text-wrap: balance; }
+.plane { width: 92px; height: 62px; rotate: -6deg; }
+.palm { width: 78px; height: 84px; }
+
+/* Each side scrolls inside itself, so a long trip never stretches the page. */
+main {
+  display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: var(--s6);
+  max-width: 1140px; height: max(600px, calc(100dvh - 128px - 64px)); margin: 0 auto; padding: 0 var(--s5) var(--s2);
+}
+.sheet { min-height: 0; display: flex; flex-direction: column; padding: var(--s5); background: var(--sheet); border: var(--line); border-radius: 22px; }
+.link-btn { flex: none; padding: var(--s1); background: none; border: 0; font-size: var(--text-s); text-decoration: underline; cursor: pointer; }
+.link-btn:disabled { visibility: hidden; }
+
+.debug { max-width: 1140px; margin: 0 auto; padding: var(--s3) var(--s5) var(--s4); color: var(--soft); font-size: var(--text-s); }
+.debug summary { width: max-content; cursor: pointer; }
+.debug label { margin-right: 18px; }
+.debug p { margin: var(--s2) 0; }
+.debug pre { max-height: 260px; overflow: auto; margin: 0; padding: var(--s3); background: var(--sheet); border: 1px solid var(--dot); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+@media (max-width: 860px) {
+  header { height: auto; padding: var(--s5) var(--s4) var(--s4); }
+  header .doodle { display: none; }
+  main { grid-template-columns: minmax(0, 1fr); gap: var(--s5); height: auto; padding: 0 var(--s4); }
+  .sheet { padding: var(--s4); }
+  .debug { padding: var(--s4) var(--s4) 132px; } /* room for the mic button */
+}
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after { animation: none !important; transition: none !important; }
+}

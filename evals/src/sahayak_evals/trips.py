@@ -1,9 +1,12 @@
 """Checks real trip cards against the live APIs, without a voice call.
 
-Each case is a short conversation. Uses about 15 Sarvam chat calls and 10 searches.
+Name cases to run only those: make eval-trips ARGS="jaipur 'day budgets'"
+
+Each case is a short conversation. Uses about 25 Sarvam chat calls and 12 searches.
 """
 
 import asyncio
+import sys
 import time
 from dataclasses import dataclass
 
@@ -12,6 +15,7 @@ from sahayak_core.config import get_settings
 from voice_gateway.pipeline import Pipeline, build_pipeline
 from voice_gateway.ports.client import PlanUpdated
 from voice_gateway.ports.llm import ChatMessage
+from voice_gateway.ports.planner import spend_of
 from voice_gateway.session.trip import TripKeeper
 
 GOA = "Goa ka 3 din ka New Year plan banao, sab vegetarian hain, 4 log, budget 15 hazaar per person"
@@ -27,6 +31,8 @@ class Case:
     scope: str
     banned: tuple[str, ...] = ()
     last_changes_plan: bool = True
+    targets: tuple[int, ...] = ()
+    min_spend: int = 0
 
 
 CASES = [
@@ -53,6 +59,34 @@ CASES = [
         "jaipur",
         2,
         "group_total",
+    ),
+    Case(
+        "add costs",
+        (GOA, "मुझे इस plan के अंदर per day expenditure चाहिए, वो भी add कर दीजिए"),
+        "goa",
+        3,
+        "per_person_total",
+    ),
+    Case(
+        "day budgets",
+        (GOA, "Day 1 pe 4000 ke around, day 2 pe 5000 aur day 3 pe baaki amount"),
+        "goa",
+        3,
+        "per_person_total",
+        targets=(4000, 5000, 6000),
+    ),
+    Case(
+        "full budget",
+        (
+            GOA,
+            "I'm also open to spending more. Currently it feels like it is just around 4000. Maybe "
+            "include some fancy and expensive places to actually reach the limit, which is 15000.",
+        ),
+        "goa",
+        3,
+        "per_person_total",
+        targets=(5000, 5000, 5000),
+        min_spend=10000,
     ),
 ]
 
@@ -91,20 +125,45 @@ async def run_case(case: Case, pipeline: Pipeline) -> tuple[list[str], str]:
     if not case.last_changes_plan and card.days != before.days:
         wrong.append("rewrote the plan for small talk")
 
+    if case.last_changes_plan and len(case.says) > 1 and card.days == before.days:
+        wrong.append("did not rewrite the plan")
+    if any(len(d.activities) > 4 for d in card.days):
+        wrong.append("an overfull day")
+    spend = spend_of(card)
+    if any(d.total <= 0 for d in spend.days):
+        wrong.append("a day without costs")
+    if spend.budget and spend.total > spend.budget:
+        wrong.append(f"over budget: {spend.total} of {spend.budget}")
+    if spend.total < case.min_spend:
+        wrong.append(f"spends only {spend.total}")
+    if case.targets and tuple(card.trip.day_targets) != case.targets:
+        wrong.append(f"targets {card.trip.day_targets}")
+
     sourced = sum(a.source > 0 for a in activities)
-    return wrong, f"{seconds:5.1f}s  {len(activities):2} activities, {sourced:2} with a source"
+    return wrong, (
+        f"{seconds:5.1f}s  {len(activities):2} activities, {sourced:2} with a source, "
+        f"per day {'/'.join(str(d.total) for d in spend.days)}"
+    )
 
 
 async def main() -> None:
-    failed = 0
+    wanted = set(sys.argv[1:])
+    cases = [c for c in CASES if not wanted or c.name in wanted]
+    if unknown := wanted - {c.name for c in CASES}:
+        raise SystemExit(f"unknown cases: {', '.join(sorted(unknown))}")
+    slots = asyncio.Semaphore(3)  # quicker than one by one, and gentle on the rate limits
     async with httpx.AsyncClient(timeout=httpx.Timeout(45.0, connect=5.0)) as client:
         pipeline = build_pipeline(get_settings(), client)  # shared, so searches are cached
-        for case in CASES:
-            wrong, stats = await run_case(case, pipeline)
-            failed += bool(wrong)
+
+        async def run(case: Case) -> bool:
+            async with slots:
+                wrong, stats = await run_case(case, pipeline)
             print(f"{'FAIL' if wrong else 'ok':<5}{case.name:<12}{stats}  {'; '.join(wrong)}")
+            return bool(wrong)
+
+        failed = sum(await asyncio.gather(*(run(c) for c in cases)))
     if failed:
-        raise SystemExit(f"{failed} of {len(CASES)} cases failed")
+        raise SystemExit(f"{failed} of {len(cases)} cases failed")
 
 
 if __name__ == "__main__":

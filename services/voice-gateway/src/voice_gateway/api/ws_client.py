@@ -9,19 +9,23 @@ from pydantic import BaseModel
 from voice_gateway.api.protocol import (
     AgentTextMsg,
     ClearMsg,
+    LanguageMsg,
     LatencyMsg,
     PlanMsg,
     StateMsg,
     TranscriptMsg,
 )
+from voice_gateway.languages import NAMES
 from voice_gateway.ports.client import (
     AgentText,
+    LanguageChanged,
     Notice,
     PlanUpdated,
     StateChanged,
     TurnLatency,
     UserTranscript,
 )
+from voice_gateway.ports.planner import spend_of
 
 _SEND_ERRORS = (WebSocketDisconnect, RuntimeError, OSError)
 
@@ -68,7 +72,9 @@ class WebSocketClient:
             case TurnLatency():
                 msg = LatencyMsg(**asdict(notice))
             case PlanUpdated(card=card, status=status):
-                msg = PlanMsg(card=card, status=status)
+                msg = PlanMsg(card=card, spend=spend_of(card), status=status)
+            case LanguageChanged(language=code):
+                msg = LanguageMsg(code=code, name=NAMES[code])
             case _:
                 assert_never(notice)
 

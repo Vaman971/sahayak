@@ -7,6 +7,7 @@ import numpy as np
 from voice_gateway.adapters.fakes.asr import ScriptedASR
 from voice_gateway.adapters.fakes.llm import FakeLLM
 from voice_gateway.adapters.fakes.planner import GOA, FakePlanner, itinerary
+from voice_gateway.adapters.fakes.romanise import FakeRomaniser
 from voice_gateway.adapters.fakes.search import FakeSearch
 from voice_gateway.adapters.fakes.tts import ToneTTS
 from voice_gateway.adapters.sarvam.planner import SarvamPlanner
@@ -14,10 +15,11 @@ from voice_gateway.adapters.vad.energy import energy_vad
 from voice_gateway.audio.pcm import float32_to_pcm16
 from voice_gateway.ports.client import Notice, PlanUpdated
 from voice_gateway.ports.llm import ChatMessage
-from voice_gateway.ports.planner import Itinerary, TripAsk
+from voice_gateway.ports.planner import EMPTY_CARD, Itinerary, TripAsk, spend_of
 from voice_gateway.ports.search import SearchResult
+from voice_gateway.prompts.render import render
 from voice_gateway.session.orchestrator import CallSession
-from voice_gateway.session.trip import TripKeeper, drop_bad_sources
+from voice_gateway.session.trip import MAX_FACTS, TripKeeper, drop_bad_sources, queries
 
 SILENCE = b"\x00\x00" * 320
 _t = np.arange(320, dtype=np.float32) / 16000
@@ -65,6 +67,7 @@ def make(
         tts=ToneTTS(first_audio_delay_s=0),
         planner=FakePlanner(latency_s=0.01),
         search=FakeSearch(),
+        romaniser=FakeRomaniser(),
     )
     return session, client, llm
 
@@ -161,6 +164,45 @@ async def test_small_talk_does_not_rewrite_the_card() -> None:
     assert trip.card.sources[0].url == "https://example.com/goa"
 
 
+async def test_spending_up_to_the_budget_rewrites_the_card() -> None:
+    full = GOA.model_copy(update={"use_full_budget": True})
+    trip, planner, shown = keeper([TripAsk(trip=GOA, change=""), TripAsk(trip=full, change="")])
+    await say(trip)
+    await say(trip, "reach the limit")
+    assert [p.status for p in shown] == ["writing", "ready"] * 2
+    assert planner.writes[1][0].day_targets == [10000, 10000]
+    found = " ".join(itinerary().problems(full))
+    assert "Day 1 costs 1800 rupees, but the caller wants to spend about 10000" in found
+    assert "fine dining" in " ".join(queries(full))
+    no_budget = full.model_copy(update={"budget_inr": 0})
+    assert no_budget.day_targets == []
+
+
+async def test_a_cheap_plan_is_never_shown_to_the_model_again() -> None:
+    full = GOA.model_copy(update={"use_full_budget": True})
+    cheap = itinerary()
+    days = []
+    for d in cheap.days:
+        first = d.activities[0].model_copy(update={"name": f"Yacht {d.day}", "cost_inr": 8000})
+        days.append(d.model_copy(update={"activities": [first, *d.activities[1:]]}))
+    dear = cheap.model_copy(update={"days": days})
+    answers, bodies = [as_form(cheap), as_form(dear)], []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        bodies.append(req.content.decode())
+        return sse(answers[len(bodies) - 1])
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+        plan = await SarvamPlanner(http, "k").write(full, cheap.days, ["Spend more"], [])
+    assert plan == dear
+    assert len(bodies) == 2
+    assert not any("Palolem Beach" in b for b in bodies)
+    assert "paid experience of about 4500" in bodies[0]
+    assert "Day 1 costs 1800 rupees" in bodies[1]
+    assert full.worth_keeping(dear.days) == dear.days
+    assert GOA.worth_keeping(cheap.days) == cheap.days
+
+
 async def test_a_new_place_starts_from_a_clean_card() -> None:
     whole = GOA.model_copy(update={"destination": "Goa"})
     trip, planner, _ = keeper([TripAsk(trip=whole, change=""), TripAsk(trip=GOA, change="")])
@@ -187,3 +229,83 @@ async def test_a_failure_is_shown_and_the_next_turn_tries_again() -> None:
 
 def test_source_numbers_that_do_not_exist_are_dropped() -> None:
     assert drop_bad_sources(itinerary(source=7).days, 3) == itinerary(source=0).days
+
+
+def test_the_rest_of_the_budget_goes_to_the_open_day() -> None:
+    trip = GOA.model_copy(
+        update={
+            "num_days": 3,
+            "budget_inr": 15000,
+            "budget_scope": "per_person_total",
+            "day_budgets": [4000, 5000, 0],
+        }
+    )
+    assert trip.day_targets == [4000, 5000, 6000]
+    group = trip.model_copy(update={"budget_inr": 60000, "budget_scope": "group_total"})
+    assert group.budget_per_person == 15000
+    assert group.day_targets == [1000, 1250, 12750]
+    assert GOA.day_targets == []
+
+
+def test_spend_is_added_up_per_day_and_compared_with_the_budget() -> None:
+    card = EMPTY_CARD.model_copy(update={"trip": GOA, "days": itinerary().days})
+    spend = spend_of(card)
+    assert [d.total for d in spend.days] == [1800, 1800]  # 3 x 300 + food 500 + travel 400
+    assert (spend.total, spend.budget) == (3600, 20000)
+    said = render(
+        "voice.j2",
+        trip=GOA,
+        missing=[],
+        status="ready",
+        days="x",
+        spend=spend,
+        language="Tamil",
+    )
+    assert "Day 2: about 1800 rupees\nWhole trip: about 3600 rupees of a budget of 20000" in said
+    assert "Reply in Tamil" in said
+
+
+def test_free_and_over_budget_days_are_problems() -> None:
+    plan = itinerary()
+    day = plan.days[0]
+    dear = day.model_copy(update={"food_inr": 5000})
+    free = [a.model_copy(update={"cost_inr": 0}) for a in plan.days[1].activities]
+    nothing = plan.days[1].model_copy(
+        update={"activities": free, "food_inr": 0, "local_travel_inr": 0}
+    )
+    poor = GOA.model_copy(update={"budget_inr": 1000, "budget_scope": "per_person_total"})
+    found = " ".join(plan.model_copy(update={"days": [dear, nothing]}).problems(poor))
+    assert "Day 2 has no costs" in found
+    assert "over the budget of 1000" in found
+    assert plan.problems(GOA) == []
+
+
+def test_an_overfull_day_loses_extras_from_its_busiest_part() -> None:
+    plan = itinerary()
+    day = plan.days[0]
+    extra = [day.activities[0].model_copy(update={"name": f"Beach {n}"}) for n in range(2)]
+    full = day.model_copy(update={"activities": [*extra, *day.activities]})
+    kept = plan.model_copy(update={"days": [full]}).trimmed().days[0].activities
+    assert [a.time for a in kept] == ["Morning", "Morning", "Afternoon", "Evening"]
+    assert plan.trimmed() == plan
+
+
+def test_a_day_far_from_the_wanted_amount_is_a_problem() -> None:
+    trip = GOA.model_copy(update={"day_budgets": [4000, 1000]})
+    found = itinerary().problems(trip)
+    assert len(found) == 2
+    assert "Day 1 costs 1800 rupees, but the caller wants to spend about 4000" in found[0]
+    assert "cheaper" in found[1]
+
+
+async def test_every_search_gets_a_share_of_the_facts() -> None:
+    class Search:
+        async def search(self, query: str) -> list[SearchResult]:
+            return [SearchResult(query, f"https://x.in/{query}/{n}", "") for n in range(4)]
+
+    trip = TripKeeper(FakePlanner(0), Search(), RecordingClient().notify)
+    await say(trip)
+    titles = [s.title for s in trip.card.sources]
+    assert len(titles) == MAX_FACTS
+    assert min(titles.count(t) for t in set(titles)) >= 2
+    assert len(set(titles)) == 4

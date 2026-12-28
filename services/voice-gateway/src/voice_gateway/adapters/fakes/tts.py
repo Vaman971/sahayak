@@ -25,7 +25,9 @@ class ToneTTS:
         self._amp = amplitude
         self._first_delay = first_audio_delay_s
 
-    async def synthesize(self, text: AsyncIterator[str]) -> AsyncIterator[bytes]:
+    async def synthesize(
+        self, text: AsyncIterator[str], language: str = "hi-IN"
+    ) -> AsyncIterator[bytes]:
         sr = self._fmt.sample_rate
         w = 2 * math.pi * self._freq / sr  # A sine wave cycle is 2pi radians ($360^\circ$).
         # At 16,000 samples per second, this calculates the angle step ($\omega$).

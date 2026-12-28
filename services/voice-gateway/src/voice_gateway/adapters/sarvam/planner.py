@@ -51,7 +51,12 @@ def itinerary_form(num_days: int) -> type[BaseModel]:
 def read_form(form: BaseModel) -> Itinerary:
     data = form.model_dump()
     days = [{**d, "day": n} for n, d in enumerate(data["days"].values(), start=1)]
-    return Itinerary.model_validate({"days": days, "packing": data["packing"]})
+    return Itinerary.model_validate({"days": days, "packing": data["packing"]}).trimmed()
+
+
+def _gap(plan: Itinerary, trip: Trip) -> int:
+    """How far the days are from what the caller wants to spend, added up."""
+    return sum(abs(d.total - t) for d, t in zip(plan.days, trip.day_targets, strict=False))
 
 
 class SarvamPlanner:
@@ -81,13 +86,19 @@ class SarvamPlanner:
         changes: Sequence[str],
         facts: Sequence[SearchResult],
     ) -> Itinerary:
+        keep = trip.worth_keeping(current)
+        targets = trip.day_targets
+        if trip.use_full_budget:  # aim a little under, or small extras push it over the budget
+            targets = [t * 9 // 10 for t in targets]
         system = render(
             "itinerary.j2",
             trip=trip.model_dump_json(),
             destination=trip.destination,
             num_days=trip.num_days,
+            budget=trip.budget_per_person,
+            targets=targets,
             current="\n".join(
-                d.model_dump_json(exclude={"activities": {"__all__": {"source"}}}) for d in current
+                d.model_dump_json(exclude={"activities": {"__all__": {"source"}}}) for d in keep
             ),
             changes=changes,
             facts=facts,
@@ -98,20 +109,28 @@ class SarvamPlanner:
             {"role": "user", "content": "Write the itinerary."},
         ]
         form = itinerary_form(trip.num_days)
-        max_tokens = min(3500, 500 + 450 * trip.num_days)  # a runaway answer ends sooner
+        max_tokens = min(4000, 500 + 500 * trip.num_days)  # a runaway answer ends sooner
         answer = await self._ask(form, chat, max_tokens)
         plan = read_form(answer)
         if problems := plan.problems(trip):
             log.warning("planner.fixing", problems=problems)
-            chat += [
-                {"role": "assistant", "content": answer.model_dump_json()},
-                {"role": "user", "content": "Fix this and return it all:\n" + "\n".join(problems)},
-            ]
+            if len(trip.worth_keeping(plan.days)) == len(plan.days):
+                chat += [
+                    {"role": "assistant", "content": answer.model_dump_json()},
+                    {
+                        "role": "user",
+                        "content": "Fix this and return it all:\n" + "\n".join(problems),
+                    },
+                ]
+            else:  # shown its cheap plan, the model only copies it: start again without it
+                chat[-1]["content"] += " Your last try was wrong:\n" + "\n".join(problems)
             try:
                 fixed = read_form(await self._ask(form, chat, max_tokens))
             except (StuckError, ValidationError):
                 return plan  # a plan with a small flaw beats no plan
-            if len(fixed.problems(trip)) < len(problems):
+            left = len(fixed.problems(trip))
+            closer = trip.day_targets and _gap(fixed, trip) < _gap(plan, trip)
+            if left < len(problems) or (left == len(problems) and closer):
                 plan = fixed
 
         return plan

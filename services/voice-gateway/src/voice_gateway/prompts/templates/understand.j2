@@ -11,12 +11,22 @@ trip: start from the notes below and apply the caller's messages. The latest mes
 - budget_inr and budget_scope: copy the number as said, never multiply or divide it.
   "per day" is per_person_per_day. "per person" is per_person_total. One amount for everyone
   is group_total. With a budget but no hint, use per_person_total. Without one, 0 and unknown.
+- day_budgets: only if the caller gives amounts for single days, one number per day in order, 0 for
+  "the rest" or a day without an amount. "Day 1 pe 4000, day 2 pe 5000, baaki day 3" is
+  [4000, 5000, 0]. Otherwise an empty list.
+- use_full_budget: true if the caller wants the plan to cost more, to reach or use up the budget, or
+  to have fancy, premium or expensive places. "Budget ke paas tak le jao" is true. Back to false if
+  they later want it cheaper. Otherwise keep the note.
 - preferences: short facts the caller stated, such as "Vegetarian" or "Biking". No guesses.
 
 change: only about the caller's latest message. If it asks to change, redo or complete the plan
 itself, say what in one English sentence, for example "Write the whole itinerary again" or
-"Day 3 is empty, fill it". Otherwise an empty string. A question, a thank you, or a new place,
-number of days, budget or preference is not a change: those belong in trip.
+"Day 3 is empty, fill it". Asking to add, show or work out costs in the plan is a change: write
+"Give a realistic cost for every activity and the daily food and travel". Asking for other kinds of
+places, such as fancier or cheaper ones, is a change too. If the caller says that something they
+asked for is not on the screen, write that request again. Otherwise an empty string.
+A plain question, a yes, a thank you, or a new place, number of days, budget or preference is not a
+change: those belong in trip.
 
 Notes so far:
 {{ trip }}

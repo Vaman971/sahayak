@@ -7,7 +7,8 @@ from typing import Protocol
 class Transcript:
     text: str
     is_final: bool
-    language: str | None = None
+    language: str | None = None  # only when the language is detected automatically
+    language_confidence: float | None = None
 
 
 class ASRPort(Protocol):
