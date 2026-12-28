@@ -10,7 +10,7 @@ from voice_gateway.adapters.fakes.planner import GOA, FakePlanner, hears, itiner
 from voice_gateway.adapters.fakes.romanise import FakeRomaniser
 from voice_gateway.adapters.fakes.search import FakeSearch
 from voice_gateway.adapters.fakes.tts import ToneTTS
-from voice_gateway.adapters.sarvam.planner import SarvamPlanner
+from voice_gateway.adapters.sarvam.planner import SarvamPlanner, aims
 from voice_gateway.adapters.vad.energy import energy_vad
 from voice_gateway.audio.pcm import float32_to_pcm16
 from voice_gateway.ports.client import Notice, PlanUpdated
@@ -24,6 +24,7 @@ from voice_gateway.session.trip import (
     TripKeeper,
     drop_bad_sources,
     queries,
+    settle,
     spend_goal,
 )
 
@@ -382,3 +383,40 @@ async def test_offering_more_than_the_budget_raises_the_budget() -> None:
     await say(trip, "20,000 bhi chalega")
     written = planner.writes[-1][0]
     assert (written.budget_per_person, written.spend_goal_inr) == (20000, 20000)
+
+
+async def test_a_wrong_label_does_not_lose_the_request() -> None:
+    """Answers the live model gave: the label was wrong, the rest was right."""
+    trip = GOA.model_copy(update={"budget_inr": 20000, "budget_scope": "per_person_total"})
+    more, _, _ = keeper([hears(trip), hears(trip, "change", 10000, "Willing to spend more")])
+    await say(more)
+    await say(more)
+    assert more.card.trip.spend_goal_inr == 10000
+
+    costs, planner, _ = keeper([hears(trip), hears(trip, "details", 0, "Add daily costs")])
+    await say(costs)
+    await say(costs)
+    assert planner.writes[1][2] == ["Add daily costs"]
+
+
+def test_a_label_that_fits_is_left_alone() -> None:
+    trip = GOA.model_copy(update={"budget_inr": 20000, "budget_scope": "per_person_total"})
+    card = EMPTY_CARD.model_copy(update={"trip": trip, "days": itinerary().days})  # costs 3600
+    longer = trip.model_copy(update={"num_days": 4})
+    for ask in (
+        hears(trip, "nothing"),
+        hears(trip, "details"),
+        hears(trip, "change", 3600, "It shows 3600, add a beach"),  # only quotes the card
+        hears(trip, "change", 20000, "Add a beach"),  # only repeats the budget
+        hears(longer, "details", 10000, "Make it 4 days"),
+    ):
+        assert settle(ask, card) == ask
+
+
+def test_amounts_for_single_days_leave_room_under_the_budget() -> None:
+    days = {"num_days": 3, "budget_inr": 15000, "budget_scope": "per_person_total"}
+    trip = GOA.model_copy(update={**days, "day_budgets": [4000, 5000, 0]})
+    assert aims(trip) == [3800, 4750, 5700]
+    assert aims(trip.model_copy(update={"day_budgets": [4000, 5000, 3000]})) == [4000, 5000, 3000]
+    whole = trip.model_copy(update={"day_budgets": [], "spend_goal_inr": 15000})
+    assert aims(whole) == [4500, 4500, 4500]

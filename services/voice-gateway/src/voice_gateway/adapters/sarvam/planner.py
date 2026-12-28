@@ -60,11 +60,12 @@ def _gap(plan: Itinerary, trip: Trip) -> int:
     return sum(abs(d.total - t) for d, t in zip(plan.days, trip.day_targets, strict=False))
 
 
-def _aims(trip: Trip) -> list[int]:
+def aims(trip: Trip) -> list[int]:
     """The amounts to ask the model for: a little under the budget, as small extras add up."""
     targets, budget = trip.day_targets, trip.budget_per_person
-    if budget and sum(targets) > budget * 0.9 and not any(trip.day_budgets):
-        return [t * 9 // 10 for t in targets]
+    percent = 95 if any(trip.day_budgets) else 90  # stay closer to amounts named for single days
+    if budget and sum(targets) * 100 > budget * percent:
+        return [t * percent // 100 for t in targets]
     return targets
 
 
@@ -109,7 +110,7 @@ class SarvamPlanner:
                 destination=trip.destination,
                 num_days=trip.num_days,
                 budget=trip.budget_per_person,
-                targets=_aims(trip),
+                targets=aims(trip),
                 current="\n".join(
                     d.model_dump_json(exclude={"activities": {"__all__": {"source"}}})
                     for d in shown
