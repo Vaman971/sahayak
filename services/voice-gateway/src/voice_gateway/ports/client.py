@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 from typing import Protocol
 
-from voice_gateway.ports.planner import TripPlan
+from voice_gateway.ports.planner import TripCard
 
 
 @dataclass(frozen=True, slots=True)
@@ -24,7 +24,8 @@ class AgentText:
 
 @dataclass(frozen=True, slots=True)
 class PlanUpdated:
-    plan: TripPlan
+    card: TripCard
+    checking: bool  # True while the web check i still running
 
 
 @dataclass(frozen=True, slots=True)

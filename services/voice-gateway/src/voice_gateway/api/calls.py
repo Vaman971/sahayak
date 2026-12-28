@@ -25,6 +25,7 @@ from voice_gateway.audio.framing import FrameAssembler
 from voice_gateway.audio.meter import LevelMeter
 from voice_gateway.audio.recorder import WavRecorder
 from voice_gateway.pipeline import Pipeline
+from voice_gateway.ports.planner import TripCard
 from voice_gateway.session.orchestrator import CallSession, SessionConfig
 
 router = APIRouter()
@@ -90,6 +91,10 @@ async def _await_start(ws: WebSocket) -> StartMsg | None:
         await _close_with_error(ws, CLOSE_BAD_START, "bad_start", "first message must be JSON text")
         return None
 
+    if len(text) > 50_000:
+        await _close_with_error(ws, CLOSE_BAD_START, "bad_start", "start message is too large")
+        return None
+
     try:
         msg = CLIENT_MSG.validate_json(text)
     except ValidationError as e:
@@ -144,7 +149,7 @@ async def _run_echo(ws: WebSocket, client: WebSocketClient, tap: _InboundTap) ->
 
 
 async def _run_agent(
-    ws: WebSocket, client: WebSocketClient, tap: _InboundTap, call_id: str
+    ws: WebSocket, client: WebSocketClient, tap: _InboundTap, call_id: str, card: TripCard | None
 ) -> bool:
     pipeline: Pipeline = ws.app.state.pipeline
     vad = pipeline.vad()
@@ -156,6 +161,7 @@ async def _run_agent(
         llm=pipeline.llm(),
         tts=pipeline.tts(),
         planner=pipeline.planner(),
+        card=card,
         config=SessionConfig(endpoint_ms=vad.end_handover_ms),
     )
 
@@ -209,7 +215,7 @@ async def call_ws(ws: WebSocket) -> None:
             if start.mode == "echo":
                 stopped = await _run_echo(ws, client, tap)
             else:
-                stopped = await _run_agent(ws, client, tap, call_id)
+                stopped = await _run_agent(ws, client, tap, call_id, start.card)
         except WebSocketDisconnect:
             pass
         finally:
