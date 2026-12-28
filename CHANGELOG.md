@@ -83,3 +83,15 @@ First working version: a live Hinglish voice call that plans a trip.
 
 ### Known issues
 - A trip card saved in the browser by 0.3.1 or earlier is not shown.
+
+## [0.3.3] - 2026-12-28
+
+### Added
+- MIT licence.
+
+### Changed
+- The live demo allows 20 calls an hour per visitor instead of 6.
+- The README shows the real page and explains the Tavily key.
+
+### Fixed
+- Offering more than the budget, such as "20,000 bhi chalega", could leave the old budget in place.
