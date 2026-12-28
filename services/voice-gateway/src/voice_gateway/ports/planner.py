@@ -9,7 +9,9 @@ from voice_gateway.ports.search import SearchResult
 
 MIN_ACTIVITIES = 3
 MAX_ACTIVITIES = 4
-TOO_CHEAP = 0.75  # a day below this share of the wanted amount has to be planned again
+# A day outside these shares of the wanted amount has to be planned again.
+TOO_CHEAP = 0.8
+TOO_DEAR = 1.2
 
 
 class _Model(BaseModel):
@@ -26,7 +28,7 @@ class Trip(_Model):
     budget_scope: Literal["unknown", "per_person_per_day", "per_person_total", "group_total"]
     preferences: list[str]
     day_budgets: list[int]  # what the caller wants to spend on day 1, 2, ...; 0 = the rest
-    use_full_budget: bool  # the caller wants the plan to spend up to the budget
+    spend_goal_inr: int  # what the whole plan should cost per person; 0 = no wish. Set by code
 
     @property
     def budget_per_person(self) -> int:
@@ -40,11 +42,14 @@ class Trip(_Model):
                 return self.budget_inr
 
     @property
+    def _has_goal(self) -> bool:
+        return self.spend_goal_inr > 0 and self.num_days > 0
+
+    @property
     def day_targets(self) -> list[int]:
         """The caller's wish per person for each day, or [] if they gave none."""
-        fill = self.use_full_budget and self.budget_per_person > 0
-        if not any(self.day_budgets) and not fill:
-            return []
+        if not any(self.day_budgets):
+            return [self.spend_goal_inr // self.num_days] * self.num_days if self._has_goal else []
         wanted = [*self.day_budgets, *[0] * self.num_days][: self.num_days]
         if self.budget_scope == "group_total" and self.travellers:
             wanted = [w // self.travellers for w in wanted]
@@ -54,9 +59,13 @@ class Trip(_Model):
         return wanted
 
     def worth_keeping(self, days: Sequence["DayPlan"]) -> list["DayPlan"]:
-        """The days that are not too cheap. The model copies any day it is shown."""
+        """The days with a fitting cost. The model copies any day it is shown."""
         targets = self.day_targets or [0] * len(days)
-        return [d for d, t in zip(days, targets, strict=False) if not t or d.total >= t * TOO_CHEAP]
+        return [
+            d
+            for d, t in zip(days, targets, strict=False)
+            if not t or t * TOO_CHEAP <= d.total <= t * TOO_DEAR
+        ]
 
     @property
     def missing(self) -> list[str]:
@@ -68,7 +77,14 @@ class Trip(_Model):
         return [name for name, value in wanted.items() if not value]
 
 
+Latest = Literal["nothing", "details", "change", "spend_more", "spend_less", "not_on_screen"]
+
+
 class TripAsk(_Model):
+    """The latest message comes first: the model names it before it writes the notes."""
+
+    latest: Latest  # what the caller's latest message is about
+    amount_inr: int  # what it says the whole plan should cost per person, or 0
     trip: Trip
     change: str  # a requested change to the plan itself, or empty
 
@@ -109,6 +125,19 @@ class Itinerary(_Model):
             days.append(d.model_copy(update={"activities": kept}))
         return self.model_copy(update={"days": days})
 
+    def within(self, budget: int) -> "Itinerary":
+        """Drops the dearest extras until the plan fits, but keeps 3 activities a day."""
+        days = list(self.days)
+        while sum(d.total for d in days) > budget:
+            full = [n for n, d in enumerate(days) if len(d.activities) > MIN_ACTIVITIES]
+            if not full:
+                break
+            n = max(full, key=lambda n: days[n].total)
+            dearest = max(days[n].activities, key=lambda a: a.cost_inr)
+            left = [a for a in days[n].activities if a is not dearest]
+            days[n] = days[n].model_copy(update={"activities": left})
+        return self.model_copy(update={"days": days})
+
     def problems(self, trip: Trip) -> list[str]:
         """What is wrong with this plan, in words the model can act on."""
         found = []
@@ -126,7 +155,7 @@ class Itinerary(_Model):
                     f"{target}. Swap a free sight for a paid experience of about {target // 2} "
                     f"and add a restaurant of about {target // 4}."
                 )
-            elif d.total > target * 1.2:
+            elif d.total > target * TOO_DEAR:
                 found.append(
                     f"Day {d.day} costs {d.total} rupees, but the caller wants about {target}. "
                     "Swap in cheaper things."
@@ -166,7 +195,9 @@ class Spend(_Model):
 
 
 def spend_of(card: TripCard) -> Spend:
-    targets = card.trip.day_targets or [0] * len(card.days)
+    # An amount for the whole trip is not a wish for each day, so only show amounts for days.
+    wished = card.trip.day_targets if any(card.trip.day_budgets) else []
+    targets = wished or [0] * len(card.days)
     return Spend(
         days=[
             DaySpend(day=d.day, total=d.total, target=t)
@@ -185,7 +216,7 @@ EMPTY_TRIP = Trip(
     budget_scope="unknown",
     preferences=[],
     day_budgets=[],
-    use_full_budget=False,
+    spend_goal_inr=0,
 )
 EMPTY_CARD = TripCard(trip=EMPTY_TRIP, days=[], packing=[], sources=[])
 

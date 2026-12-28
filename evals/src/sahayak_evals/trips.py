@@ -33,6 +33,7 @@ class Case:
     last_changes_plan: bool = True
     targets: tuple[int, ...] = ()
     min_spend: int = 0
+    max_spend: int = 0  # 0 = the budget
 
 
 CASES = [
@@ -88,6 +89,31 @@ CASES = [
         targets=(5000, 5000, 5000),
         min_spend=10000,
     ),
+    Case(
+        "spend more",
+        (
+            "मैं Mumbai का एक trip plan करना है for 3 days. लोग 4 रहेंगे. per person budget ₹20,000.",
+            "आप ₹2450 के around बता रहे हैं but I am happy to spend more than 10,000 also. "
+            "तो plan को restructure कर दीजिए.",
+        ),
+        "mumbai",
+        3,
+        "per_person_total",
+        min_spend=8000,
+    ),
+    Case(
+        "spend less",
+        (
+            GOA,
+            "Include expensive places, reach the full budget.",
+            "Too much, please bring it to around 8,000.",
+        ),
+        "goa",
+        3,
+        "per_person_total",
+        min_spend=6000,
+        max_spend=9600,
+    ),
 ]
 
 
@@ -136,6 +162,8 @@ async def run_case(case: Case, pipeline: Pipeline) -> tuple[list[str], str]:
         wrong.append(f"over budget: {spend.total} of {spend.budget}")
     if spend.total < case.min_spend:
         wrong.append(f"spends only {spend.total}")
+    if case.max_spend and spend.total > case.max_spend:
+        wrong.append(f"still costs {spend.total}")
     if case.targets and tuple(card.trip.day_targets) != case.targets:
         wrong.append(f"targets {card.trip.day_targets}")
 

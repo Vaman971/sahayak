@@ -41,7 +41,7 @@ from voice_gateway.session.events import (
     StartReply,
     TranscriptFinal,
 )
-from voice_gateway.session.goodbye import MARK, without_mark
+from voice_gateway.session.goodbye import MARK, only_thanks, without_mark
 from voice_gateway.session.language import LanguagePicker
 from voice_gateway.session.state import State, TurnStateMachine
 from voice_gateway.session.trip import TripKeeper
@@ -393,6 +393,7 @@ class CallSession:
 
     def _llm_messages(self) -> list[ChatMessage]:
         card = self._trip.card
+        said = next((m.content for m in reversed(self._history) if m.role == "user"), "")
         system = render(
             "voice.j2",
             trip=card.trip,
@@ -402,6 +403,7 @@ class CallSession:
             spend=spend_of(card),
             language=NAMES[self._language.current],
             end_mark=MARK,
+            finished=only_thanks(said),
         )
         return [ChatMessage("system", system), *self._history]
 

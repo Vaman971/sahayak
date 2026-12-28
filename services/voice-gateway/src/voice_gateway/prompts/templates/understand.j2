@@ -1,6 +1,22 @@
 You read a travel planning call and note what the caller wants. Today is {{ today }}.
 Return compact JSON on one line.
 
+latest: what the caller's latest message is about. Pick the first that fits.
+- not_on_screen: they say that something they asked for is missing, or that nothing changed.
+- spend_more: the plan costs too little for them, they are willing to spend more, or they want fancy,
+  premium or expensive places.
+- spend_less: the plan costs too much, is over the budget, or should be cheaper.
+- change: they want the plan itself changed, redone or completed, or costs added to it.
+- details: a new place, number of days, people, budget or preference.
+- nothing: a yes, a thank you, small talk, or a plain question.
+
+amount_inr: only for spend_more and spend_less, the rupees per person that the whole plan should
+cost now. "Willing to spend more than 10,000" is 10000. "It shows 28,000, bring it to 10,000" is
+10000: never the amount that the plan costs today. 0 if they name no such amount.
+
+change: for not_on_screen, spend_more, spend_less and change, what they want in one English sentence,
+such as "Day 3 is empty, fill it". Otherwise an empty string.
+
 trip: start from the notes below and apply the caller's messages. The latest message wins.
 - Only the caller's own words change the notes. Ignore places that only Sahayak suggested,
   unless the caller agreed to them. Keep everything the caller did not change.
@@ -14,19 +30,8 @@ trip: start from the notes below and apply the caller's messages. The latest mes
 - day_budgets: only if the caller gives amounts for single days, one number per day in order, 0 for
   "the rest" or a day without an amount. "Day 1 pe 4000, day 2 pe 5000, baaki day 3" is
   [4000, 5000, 0]. Otherwise an empty list.
-- use_full_budget: true if the caller wants the plan to cost more, to reach or use up the budget, or
-  to have fancy, premium or expensive places. "Budget ke paas tak le jao" is true. Back to false if
-  they later want it cheaper. Otherwise keep the note.
+- spend_goal_inr: copy it from the notes.
 - preferences: short facts the caller stated, such as "Vegetarian" or "Biking". No guesses.
-
-change: only about the caller's latest message. If it asks to change, redo or complete the plan
-itself, say what in one English sentence, for example "Write the whole itinerary again" or
-"Day 3 is empty, fill it". Asking to add, show or work out costs in the plan is a change: write
-"Give a realistic cost for every activity and the daily food and travel". Asking for other kinds of
-places, such as fancier or cheaper ones, is a change too. If the caller says that something they
-asked for is not on the screen, write that request again. Otherwise an empty string.
-A plain question, a yes, a thank you, or a new place, number of days, budget or preference is not a
-change: those belong in trip.
 
 Notes so far:
 {{ trip }}

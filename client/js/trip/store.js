@@ -1,5 +1,5 @@
 // The trip on this device, so it survives a reload and can continue in the next call.
-const KEY = "sahayak.trip.v5"; // change the number whenever the card's shape changes
+const KEY = "sahayak.trip.v6"; // change the number whenever the card's shape changes
 
 export function load() {
   try {

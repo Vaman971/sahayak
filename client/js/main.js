@@ -18,6 +18,7 @@ const LABELS = {
 let call = null;
 let state = "idle";
 let turn = 0; // the turn the agent is answering
+let finished = false; // the server sent its summary, so a rough close is not an error
 let notice = ""; // why the server ended or refused the call
 
 function setState(next) {
@@ -68,6 +69,10 @@ const handlers = {
     log(`trip ${msg.status}: ${trip.destination || "-"}, ${trip.num_days} days, budget ${trip.budget_inr} ${trip.budget_scope}, activities ${count}, spend ${spend}, ${sources.length} sources`);
   },
   latency: (m) => log(`latency[${m.turn_id}] asr ${m.asr_ms} · llm ${m.llm_ms} · tts ${m.tts_ms} · total ${m.total_ms} ms (+${m.endpoint_ms} endpoint)`),
+  summary(msg) {
+    finished = true;
+    log(JSON.stringify(msg));
+  },
   error(msg) {
     notice = msg.message;
     log(`error ${msg.code}: ${msg.message}`);
@@ -87,6 +92,7 @@ function ended(message) {
 async function start() {
   $("call").disabled = true;
   setState("connecting");
+  finished = false;
   newConversation();
   try {
     call = await startCall({
@@ -100,7 +106,7 @@ async function start() {
         stats: (name, value) => ($(name).textContent = value),
         end(code) {
           log(`ws closed code=${code}`);
-          const lost = code === 1006 ? "The connection was lost. Please try again" : "";
+          const lost = code === 1006 && !finished ? "The connection was lost. Please try again" : "";
           ended(notice || lost);
         },
       },

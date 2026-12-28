@@ -2,7 +2,7 @@ import asyncio
 from collections.abc import Sequence
 
 from voice_gateway.ports.llm import ChatMessage
-from voice_gateway.ports.planner import DayPlan, Itinerary, Trip, TripAsk
+from voice_gateway.ports.planner import DayPlan, Itinerary, Latest, Trip, TripAsk
 from voice_gateway.ports.search import SearchResult
 
 GOA = Trip(
@@ -13,7 +13,7 @@ GOA = Trip(
     budget_scope="per_person_per_day",
     preferences=["Vegetarian"],
     day_budgets=[],
-    use_full_budget=False,
+    spend_goal_inr=0,
 )
 _PLACES = {
     "Palolem": ["Palolem Beach", "Veg thali by the beach", "Sunset kayaking"],
@@ -45,6 +45,10 @@ def itinerary(source: int = 0) -> Itinerary:
     return Itinerary.model_validate({"days": days, "packing": ["Sunscreen", "Power bank"]})
 
 
+def hears(trip: Trip, latest: Latest = "nothing", amount: int = 0, change: str = "") -> TripAsk:
+    return TripAsk(latest=latest, amount_inr=amount, trip=trip, change=change)
+
+
 class FakePlanner:
     """Always hears the same trip. Pass `asks` to script what the caller wants turn by turn."""
 
@@ -55,7 +59,7 @@ class FakePlanner:
 
     async def understand(self, messages: Sequence[ChatMessage], trip: Trip) -> TripAsk:
         await asyncio.sleep(self._latency_s)
-        return self._asks.pop(0) if self._asks else TripAsk(trip=GOA, change="")
+        return self._asks.pop(0) if self._asks else hears(GOA)
 
     async def write(
         self,
