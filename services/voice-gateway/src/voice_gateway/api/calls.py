@@ -9,6 +9,7 @@ from pydantic import BaseModel, ValidationError
 from sahayak_core.config import Settings, get_settings
 from sahayak_core.logging import get_logger
 
+from voice_gateway.api.limits import CallGate
 from voice_gateway.api.protocol import (
     CLIENT_MSG,
     ErrorMsg,
@@ -37,6 +38,7 @@ METER_EVERY_FRAMES = 50  # 50 X 20 ms = 1s
 # App-level close codes live in 4000-4999 (RFC 6455 reserves lower ones)
 CLOSE_BAD_START = 4400
 CLOSE_START_TIMEOUT = 4408
+CLOSE_LIMIT = 4429
 
 
 class _InboundTap:
@@ -173,11 +175,17 @@ async def _run_agent(
         session.push_audio(frame)
 
     async def recieve() -> None:
-        nonlocal stopped  # accessing the variable at line 162
+        nonlocal stopped
+        limit = get_settings().max_call_seconds
         try:
-            stopped = await _receive_audio(ws, on_frame, client.send_model)
+            async with asyncio.timeout(limit):
+                stopped = await _receive_audio(ws, on_frame, client.send_model)
+        except TimeoutError:
+            stopped = True
+            text = f"This demo call reached its {limit // 60} minute limit. Your plan is saved."
+            await client.send_model(ErrorMsg(code="time_limit", message=text))
         finally:
-            session.close()  # recieved ending always shuts the session down
+            session.close()  # receiver ending always shuts the session down
 
     # TaskGroup runs the: session and the receiver as siblings.
     # If either crashes, the group cancels the other and re-raises.
@@ -204,6 +212,13 @@ async def call_ws(ws: WebSocket) -> None:
         if start is None:
             return
 
+        gate: CallGate = ws.app.state.gate
+        ip = ws.client.host if ws.client else "unknown"
+        if (refusal := gate.enter(ip)) is not None:
+            log.warning("call.refused", reason=refusal)
+            await _close_with_error(ws, CLOSE_LIMIT, "limit", refusal)
+            return
+
         tap = _InboundTap(settings)
         client = WebSocketClient(ws)
         t0 = time.monotonic()
@@ -220,6 +235,7 @@ async def call_ws(ws: WebSocket) -> None:
         except WebSocketDisconnect:
             pass
         finally:
+            gate.leave()
             wall = round(time.monotonic() - t0, 2)
             log.info(
                 "call.ended", frames=tap.frames, audio_seconds=tap.audio_seconds, wall_seconds=wall
