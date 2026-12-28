@@ -41,7 +41,7 @@ def create_app() -> FastAPI:
         log.info("gataeway.shutdown")
         # Later: drain active calls, close pools
 
-    app = FastAPI(title="Sahayak Voice Gateway", version="0.3.0", lifespan=lifespan)
+    app = FastAPI(title="Sahayak Voice Gateway", version="0.3.1", lifespan=lifespan)
     app.state.gate = CallGate(
         settings.max_live_calls, settings.calls_per_ip_hour, settings.calls_per_day
     )
