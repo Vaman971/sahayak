@@ -2,6 +2,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, TypeAdapter
 
+from voice_gateway.ports.client import TripStatus
 from voice_gateway.ports.planner import TripCard
 
 PROTOCOL_VERSION = 1
@@ -30,7 +31,7 @@ class PingMsg(BaseModel):
 class PlanMsg(BaseModel):
     type: Literal["plan"] = "plan"
     card: TripCard
-    checking: bool
+    status: TripStatus
 
 
 ClientMsg = Annotated[StartMsg | StopMsg | PingMsg, Field(discriminator="type")]

@@ -1,6 +1,6 @@
 // Renders the trip card. textContent only: model and web text is never treated as HTML.
 const $ = (id) => document.getElementById(id);
-const STORE = "sahayak.card.v2"; // change the number whenever the card's shape changes
+const STORE = "sahayak.card.v3"; // change the number whenever the card's shape changes
 const SCOPES = {
   per_person_per_day: "per person per day",
   per_person_total: "per person",
@@ -72,22 +72,32 @@ function packItem(name) {
   return li;
 }
 
-export function renderTrip(next, checking = false) {
+const STATUS = {
+  writing: (t) => `Finding real places in ${t.destination}…`,
+  failed: () => "The plan could not update. Say “plan phir se banao” to try again.",
+};
+
+export function renderTrip(next, status = "ready") {
   card = next;
   save();
-  const plan = card?.plan;
-  const has = Boolean(plan?.destination);
+  const trip = card?.trip;
+  const has = Boolean(trip?.destination);
   $("empty").hidden = has;
   $("card").hidden = !has;
   if (!has) return;
 
-  const n = plan.num_days;
-  $("title").textContent = n ? `${plan.destination}, ${n} ${n === 1 ? "day" : "days"}` : plan.destination;
-  $("checking").hidden = !checking;
+  const n = trip.num_days;
+  $("title").textContent = n ? `${trip.destination}, ${n} ${n === 1 ? "day" : "days"}` : trip.destination;
+  $("status").textContent = STATUS[status]?.(trip) ?? "";
+  $("status").dataset.status = status;
+  $("days").classList.toggle("old", status === "writing"); // the plan being replaced
 
-  const chips = [...plan.preferences];
-  if (plan.budget_inr > 0) {
-    chips.unshift(`Budget ${rupees(plan.budget_inr)} ${SCOPES[plan.budget_scope] ?? ""}`.trim());
+  const chips = [...trip.preferences];
+  if (trip.budget_inr > 0) {
+    chips.unshift(`Budget ${rupees(trip.budget_inr)} ${SCOPES[trip.budget_scope] ?? ""}`.trim());
+  }
+  if (trip.travellers > 0) {
+    chips.unshift(`${trip.travellers} ${trip.travellers === 1 ? "traveller" : "travellers"}`);
   }
   $("chips").replaceChildren(...chips.map((c) => el("span", "", c)));
 
@@ -97,15 +107,15 @@ export function renderTrip(next, checking = false) {
     if (!seen.has(key)) li.classList.add("fresh");
     return li;
   };
-  $("days").replaceChildren(...plan.days.map((d) => {
+  $("days").replaceChildren(...card.days.map((d) => {
     const li = el("li");
     const ul = el("ul");
     ul.append(...d.activities.map((a) => fresh(`${d.day}${a.name}`, activity(a, card.sources))));
     li.append(el("h3", "", `Day ${d.day}: ${d.area}`), ul);
     return li;
   }));
-  $("packing-box").hidden = plan.packing.length === 0;
-  $("packing").replaceChildren(...plan.packing.map((p) => fresh(`pack${p}`, packItem(p))));
+  $("packing-box").hidden = card.packing.length === 0;
+  $("packing").replaceChildren(...card.packing.map((p) => fresh(`pack${p}`, packItem(p))));
   seen = now;
 }
 

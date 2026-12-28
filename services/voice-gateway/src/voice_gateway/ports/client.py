@@ -1,7 +1,9 @@
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Literal, Protocol
 
 from voice_gateway.ports.planner import TripCard
+
+TripStatus = Literal["empty", "writing", "ready", "failed"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -25,7 +27,7 @@ class AgentText:
 @dataclass(frozen=True, slots=True)
 class PlanUpdated:
     card: TripCard
-    checking: bool  # True while the web check i still running
+    status: TripStatus
 
 
 @dataclass(frozen=True, slots=True)

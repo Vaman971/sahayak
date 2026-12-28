@@ -2,47 +2,57 @@ import asyncio
 from collections.abc import Sequence
 
 from voice_gateway.ports.llm import ChatMessage
-from voice_gateway.ports.planner import Activity, DayPlan, TripPlan
+from voice_gateway.ports.planner import DayPlan, Itinerary, Trip, TripAsk
 from voice_gateway.ports.search import SearchResult
 
+GOA = Trip(
+    destination="South Goa",
+    num_days=2,
+    travellers=4,
+    budget_inr=10000,
+    budget_scope="per_person_per_day",
+    preferences=["Vegetarian"],
+)
+_PLACES = {
+    "Palolem": ["Palolem Beach", "Veg thali by the beach", "Sunset kayaking"],
+    "Agonda": ["Agonda Beach", "Cabo de Rama Fort", "Agonda beach cafe"],
+}
 
-def goa(source: int = 0) -> TripPlan:
-    def do(time: str, name: str, tip: str = "", cost: int = 0) -> Activity:
-        return Activity.model_validate(
-            {"time": time, "name": name, "tip": tip, "cost_inr": cost, "source": source}
-        )
 
-    return TripPlan(
-        destination="South Goa",
-        num_days=2,
-        budget_inr=10000,
-        budget_scope="per_person_per_day",
-        preferences=["Vegetarian"],
-        days=[
-            DayPlan(
-                day=1,
-                area="Palolem",
-                activities=[
-                    do("Morning", "Palolem Beach", "Calm water, good for a first swim"),
-                    do("Evening", "Sunset kayaking", "Book at the beach shacks", 500),
-                ],
-            ),
-            DayPlan(
-                day=2,
-                area="Agonda",
-                activities=[do("Morning", "Agonda Beach"), do("Afternoon", "Cabo de Rama Fort")],
-            ),
-        ],
-        packing=["Sunscreen", "Light cotton clothes", "Power bank"],
-    )
+def itinerary(source: int = 0) -> Itinerary:
+    days = [
+        {
+            "day": n,
+            "area": area,
+            "activities": [
+                {"time": t, "name": p, "tip": "Go early", "cost_inr": 300, "source": source}
+                for t, p in zip(("Morning", "Afternoon", "Evening"), places, strict=True)
+            ],
+        }
+        for n, (area, places) in enumerate(_PLACES.items(), start=1)
+    ]
+    return Itinerary.model_validate({"days": days, "packing": ["Sunscreen", "Power bank"]})
 
 
 class FakePlanner:
-    def __init__(self, latency_s: float = 0.5) -> None:
-        self._latency_s = latency_s
+    """Always hears the same trip. Pass `asks` to script what the caller wants turn by turn."""
 
-    async def update(
-        self, messages: Sequence[ChatMessage], current: TripPlan, facts: Sequence[SearchResult]
-    ) -> TripPlan:
+    def __init__(self, latency_s: float = 0.5, asks: Sequence[TripAsk] = ()) -> None:
+        self._latency_s = latency_s
+        self._asks = list(asks)
+        self.writes: list[tuple[Trip, list[DayPlan], list[str]]] = []
+
+    async def understand(self, messages: Sequence[ChatMessage], trip: Trip) -> TripAsk:
         await asyncio.sleep(self._latency_s)
-        return goa(source=1 if facts else 0)
+        return self._asks.pop(0) if self._asks else TripAsk(trip=GOA, change="")
+
+    async def write(
+        self,
+        trip: Trip,
+        current: Sequence[DayPlan],
+        changes: Sequence[str],
+        facts: Sequence[SearchResult],
+    ) -> Itinerary:
+        self.writes.append((trip, list(current), list(changes)))
+        await asyncio.sleep(self._latency_s)
+        return itinerary(source=1 if facts else 0)

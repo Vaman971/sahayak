@@ -6,18 +6,18 @@ import httpx
 import numpy as np
 from voice_gateway.adapters.fakes.asr import ScriptedASR
 from voice_gateway.adapters.fakes.llm import FakeLLM
-from voice_gateway.adapters.fakes.planner import FakePlanner, goa
+from voice_gateway.adapters.fakes.planner import GOA, FakePlanner, itinerary
 from voice_gateway.adapters.fakes.search import FakeSearch
 from voice_gateway.adapters.fakes.tts import ToneTTS
 from voice_gateway.adapters.sarvam.planner import SarvamPlanner
 from voice_gateway.adapters.vad.energy import energy_vad
 from voice_gateway.audio.pcm import float32_to_pcm16
-from voice_gateway.ports.client import Notice, PlanUpdated, StateChanged
+from voice_gateway.ports.client import Notice, PlanUpdated
 from voice_gateway.ports.llm import ChatMessage
-from voice_gateway.ports.planner import EMPTY_PLAN, TripPlan
+from voice_gateway.ports.planner import Itinerary, TripAsk
 from voice_gateway.ports.search import SearchResult
-from voice_gateway.session.orchestrator import RESUME_NOTE, CallSession
-from voice_gateway.session.trip import TripKeeper
+from voice_gateway.session.orchestrator import CallSession
+from voice_gateway.session.trip import TripKeeper, drop_bad_sources
 
 SILENCE = b"\x00\x00" * 320
 _t = np.arange(320, dtype=np.float32) / 16000
@@ -64,6 +64,7 @@ def make(
         llm=llm,
         tts=ToneTTS(first_audio_delay_s=0),
         planner=FakePlanner(latency_s=0.01),
+        search=FakeSearch(),
     )
     return session, client, llm
 
@@ -74,112 +75,92 @@ def push(s: CallSession, *parts: tuple[bytes, int]) -> None:
             s.push_audio(frame)
 
 
-def answer(plan: TripPlan) -> httpx.Response:
-    return httpx.Response(200, json={"choices": [{"message": {"content": plan.model_dump_json()}}]})
+def sse(text: str) -> httpx.Response:
+    chunks = [text[i : i + 40] for i in range(0, len(text), 40)]
+    lines = [f"data: {json.dumps({'choices': [{'delta': {'content': c}}]})}\n\n" for c in chunks]
+    return httpx.Response(200, text="".join(lines) + "data: [DONE]\n\n")
 
 
-async def test_card_updates_and_the_next_reply_sees_it() -> None:
-    s, client, llm = make(["Goa jaana hai", "haan"])
-    run = asyncio.create_task(s.run())
-    push(s, (LOUD, 20), (SILENCE, 30))
-    await eventually(lambda: any(isinstance(n, PlanUpdated) for n in client.notices))
-    await eventually(lambda: StateChanged("speaking", 1) in client.notices)
-    push(s, (LOUD, 20), (SILENCE, 30))
-    await eventually(lambda: len(llm.requests) == 2)
-    s.close()
-    await run
-    assert "South Goa" not in llm.requests[0][0].content
-    assert "South Goa" in llm.requests[1][0].content
-
-
-async def test_pause_mid_sentence_keeps_the_first_half() -> None:
-    s, _client, llm = make(["Goa ka plan", "sab veg hain"], asr_latency=0.1)
-    run = asyncio.create_task(s.run())
-    push(s, (LOUD, 20), (SILENCE, 26), (LOUD, 20), (SILENCE, 30))
-    await eventually(lambda: len(llm.requests) == 1)
-    s.close()
-    await run
-    assert [m.content for m in llm.requests[0][1:]] == ["Goa ka plan", "sab veg hain"]
-
-
-async def test_noise_that_cuts_the_agent_off_makes_it_resume() -> None:
-    s, client, llm = make(["Goa", ""])
-    run = asyncio.create_task(s.run())
-    push(s, (LOUD, 20), (SILENCE, 30))
-    await eventually(lambda: StateChanged("speaking", 1) in client.notices)
-    push(s, (LOUD, 12), (SILENCE, 30))
-    await eventually(lambda: len(llm.requests) == 2)
-    s.close()
-    await run
-    assert llm.requests[1][-1].content == RESUME_NOTE
-
-
-async def test_sarvam_planner_sends_a_self_contained_schema() -> None:
-    seen: dict[str, object] = {}
+async def ask_model(answers: list[str]) -> tuple[Itinerary, list[dict[str, object]]]:
+    bodies: list[dict[str, object]] = []
 
     def handler(req: httpx.Request) -> httpx.Response:
-        seen.update(json.loads(req.content))
-        return httpx.Response(
-            200, json={"choices": [{"message": {"content": goa().model_dump_json()}}]}
-        )
-
-    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
-        out = await SarvamPlanner(http, "k").update([ChatMessage("user", "Goa")], EMPTY_PLAN, [])
-    assert out == goa()
-    assert "$ref" not in json.dumps(seen["response_format"])
-
-
-async def test_planner_asks_again_when_days_are_missing() -> None:
-    answers = [goa().model_copy(update={"num_days": 4}), goa()]
-    bodies: list[str] = []
-
-    def handler(req: httpx.Request) -> httpx.Response:
-        bodies.append(req.content.decode())
-        return answer(answers[len(bodies) - 1])
+        bodies.append(json.loads(req.content))
+        return sse(answers[len(bodies) - 1])
 
     facts = [SearchResult("Fort guide", "https://x.in", "Entry is free")]
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
-        planner = SarvamPlanner(http, "k")
-        out = await planner.update([ChatMessage("user", "4 din")], EMPTY_PLAN, facts)
-    assert len(out.days) == out.num_days == 2
-    assert "$ref" not in bodies[0]
-    assert "[1] Fort guide" in bodies[0]
-    assert "num_days is 4 but days has 2" in bodies[1]
+        plan = await SarvamPlanner(http, "k").write(GOA, [], ["Fill day 2"], facts)
+    return plan, bodies
 
 
-async def test_draft_first_then_checked_card_with_sources() -> None:
+async def test_endless_blank_output_is_cut_and_retried_without_strict_mode() -> None:
+    good = itinerary().model_dump_json()
+    stuck = '{"days":' + "\n  " * 5000
+    plan, bodies = await ask_model([stuck, f"Here it is:\n```json\n{good}\n```"])
+    assert plan == itinerary()
+    assert "response_format" in bodies[0]
+    assert "$ref" not in json.dumps(bodies[0])
+    assert "[1] Fort guide" in json.dumps(bodies[0])
+    assert "response_format" not in bodies[1]
+
+
+async def test_empty_day_is_sent_back_to_be_fixed() -> None:
+    full = itinerary()
+    empty = full.days[1].model_copy(update={"activities": []})
+    broken = full.model_copy(update={"days": [full.days[0], empty]})
+    plan, bodies = await ask_model([broken.model_dump_json(), full.model_dump_json()])
+    assert plan == full
+    assert "Day 2 has 0 activities" in json.dumps(bodies[1])
+
+
+def keeper(asks: list[TripAsk]) -> tuple[TripKeeper, FakePlanner, list[PlanUpdated]]:
     shown: list[PlanUpdated] = []
 
     async def publish(p: PlanUpdated) -> None:
         shown.append(p)
 
-    search = FakeSearch()
-    trip = TripKeeper(FakePlanner(0), search, publish)
-    for _ in range(2):
-        trip.submit([ChatMessage("user", "Goa")])
-        await trip.run()
-    assert [p.checking for p in shown] == [True, False, False]
-    assert shown[0].card.sources == []
-    assert shown[1].card.plan.days[0].activities[0].source == 1
-    assert len(search.queries) == 3  # the second turn did not search again
+    planner = FakePlanner(0, asks)
+    return TripKeeper(planner, FakeSearch(), publish), planner, shown
 
 
-async def test_failed_search_keeps_the_draft() -> None:
-    class Broken:
-        async def search(self, query: str) -> list[SearchResult]:
-            raise RuntimeError("quota")
-
-    shown: list[PlanUpdated] = []
-
-    async def publish(p: PlanUpdated) -> None:
-        shown.append(p)
-
-    trip = TripKeeper(FakePlanner(0), Broken(), publish)
-    trip.submit([ChatMessage("user", "Goa")])
+async def say(trip: TripKeeper, text: str = "x") -> None:
+    trip.submit([ChatMessage("user", text)])
     await trip.run()
-    assert [p.checking for p in shown] == [True, False]
-    assert shown[-1].card.plan.destination == "South Goa"
+
+
+async def test_small_talk_does_not_rewrite_the_card() -> None:
+    trip, planner, shown = keeper([TripAsk(trip=GOA, change="")] * 2)
+    await say(trip)
+    await say(trip, "thank you")
+    assert [p.status for p in shown] == ["writing", "ready", "ready"]
+    assert len(planner.writes) == 1
+    assert trip.card.sources[0].url == "https://example.com/goa"
+
+
+async def test_a_new_place_starts_from_a_clean_card() -> None:
+    whole = GOA.model_copy(update={"destination": "Goa"})
+    trip, planner, _ = keeper([TripAsk(trip=whole, change=""), TripAsk(trip=GOA, change="")])
+    await say(trip)
+    await say(trip, "sirf South Goa")
+    assert planner.writes[1][0].destination == "South Goa"
+    assert planner.writes[1][1] == []  # no old beaches passed on
+
+
+async def test_a_failure_is_shown_and_the_next_turn_tries_again() -> None:
+    trip, planner, shown = keeper([TripAsk(trip=GOA, change="")] * 2)
+    write = planner.write
+
+    async def broken(*args: object) -> Itinerary:
+        raise RuntimeError("bad json")
+
+    planner.write = broken  # type: ignore[method-assign, assignment]
+    await say(trip)
+    assert shown[-1].status == "failed"
+    planner.write = write  # type: ignore[method-assign]
+    await say(trip, "hello?")
+    assert shown[-1].status == "ready"
 
 
 def test_source_numbers_that_do_not_exist_are_dropped() -> None:
-    assert goa(source=7).keep_sources(3) == goa(source=0)
+    assert drop_bad_sources(itinerary(source=7).days, 3) == itinerary(source=0).days

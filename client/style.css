@@ -60,7 +60,11 @@ mark { background: linear-gradient(transparent 45%, var(--yellow) 45% 92%, trans
 .link-btn:disabled { visibility: hidden; }
 .notes { margin: 0 0 6px 26px; font-size: 15px; line-height: 1.4; color: var(--soft); }
 .trip a { color: #1b6f66; font-size: 15px; }
-.checking { margin: 8px 0 0; color: #1b6f66; font-size: 15px; animation: breathe 1.6s ease-in-out infinite; }
+.trip-status { margin: 8px 0 0; color: #1b6f66; font-size: 15px; }
+.trip-status:empty { display: none; }
+.trip-status[data-status="writing"] { animation: breathe 1.6s ease-in-out infinite; }
+.trip-status[data-status="failed"] { color: #a3352a; }
+.days.old { opacity: 0.4; }
 @keyframes breathe { 50% { opacity: 0.45; } }
 .trip label { display: flex; gap: 10px; align-items: baseline; padding: 3px 0; cursor: pointer;}
 .trip input { accent-color: var(--teal); width: 16px; height: 16px; translate: 0 2px; flex: none; }

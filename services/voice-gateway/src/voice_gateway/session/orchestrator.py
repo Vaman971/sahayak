@@ -17,7 +17,7 @@ from voice_gateway.ports.client import (
     UserTranscript,
 )
 from voice_gateway.ports.llm import ChatMessage, LLMPort
-from voice_gateway.ports.planner import EMPTY_CARD, PlannerPort, TripCard
+from voice_gateway.ports.planner import PlannerPort, TripCard
 from voice_gateway.ports.search import SearchPort
 from voice_gateway.ports.tts import TTSPort
 from voice_gateway.ports.vad import VadEvent, VADPort
@@ -116,8 +116,8 @@ class CallSession:
         asr: ASRPort,
         llm: LLMPort,
         tts: TTSPort,
-        planner: PlannerPort | None,
-        search: SearchPort | None = None,
+        planner: PlannerPort,
+        search: SearchPort,
         card: TripCard | None = None,
         config: SessionConfig = SESSION,
         fmt: AudioFormat = PCM16_16K_MONO,
@@ -141,7 +141,7 @@ class CallSession:
         self._history: list[ChatMessage] = []
         self._tasks: set[asyncio.Task[None]] = set()
         self._barged_in = False
-        self._trip = TripKeeper(planner, search, client.notify, card) if planner else None
+        self._trip = TripKeeper(planner, search, client.notify, card)
         self._trip_task: asyncio.Task[None] | None = None
         self.dropped_frames = 0
 
@@ -310,6 +310,8 @@ class CallSession:
     async def _run_reply(self, turn: Turn, user_text: str) -> None:
         tid = turn.turn_id
         self._history.append(ChatMessage("user", user_text))
+        if user_text != RESUME_NOTE:
+            self._update_trip()  # runs beside the reply, once per turn
         spoken: list[str] = []
 
         async def marked_tokens() -> AsyncIterator[str]:
@@ -319,8 +321,6 @@ class CallSession:
 
         async def speakable() -> AsyncIterator[str]:
             async for clause in clauses(marked_tokens(), min_chars=self._cfg.clause_min_char):
-                # The text is complete seconds before the audio is: update the card meanwhile.
-                self._update_trip([*self._history, ChatMessage("assistant", " ".join(spoken))])
                 spoken.append(clause)
                 await self._client.notify(AgentText(tid, clause))
                 yield clause
@@ -349,14 +349,18 @@ class CallSession:
         await self._playout.put(_EndOfReply(tid))
 
     def _llm_messages(self) -> list[ChatMessage]:
-        plan = (self._trip.card if self._trip else EMPTY_CARD).plan
-        shown = plan.model_dump_json() if plan.destination else ""
-        return [ChatMessage("system", render("voice.j2", plan=shown)), *self._history]
+        card = self._trip.card
+        system = render(
+            "voice.j2",
+            trip=card.trip,
+            missing=card.trip.missing,
+            status=self._trip.status,
+            days="\n".join(d.model_dump_json() for d in card.days),
+        )
+        return [ChatMessage("system", system), *self._history]
 
-    def _update_trip(self, messages: list[ChatMessage]) -> None:
-        if self._trip is None:
-            return
-        self._trip.submit(messages)
+    def _update_trip(self) -> None:
+        self._trip.submit(list(self._history))
         if self._trip_task is None or self._trip_task.done():
             self._trip_task = self._spawn(self._trip.run(), "trip")
 

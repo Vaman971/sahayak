@@ -161,6 +161,7 @@ async def _run_agent(
         llm=pipeline.llm(),
         tts=pipeline.tts(),
         planner=pipeline.planner(),
+        search=pipeline.search(),
         card=card,
         config=SessionConfig(endpoint_ms=vad.end_handover_ms),
     )

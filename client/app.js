@@ -26,6 +26,7 @@ let ctx, ws, stream, pingTimer, gapTimer;
 let state = "idle";
 let lastCapture = 0;
 let maxGap = 0;
+let notice = ""; // why the server ended or refused the call
 
 function setState(s) {
   state = s;
@@ -135,10 +136,14 @@ async function start() {
       speakingTurn = msg.turn_id;
       say("agent", msg.turn_id, msg.text);
     },
+    error(msg) {
+      notice = msg.message;
+      log(`error ${msg.code}: ${msg.message}`);
+    },
     plan(msg) {
-      renderTrip(msg.card, msg.checking);
-      const { destination, num_days, budget_inr, budget_scope } = msg.card.plan;
-      log(`trip: ${destination || "-"}, ${num_days} days, budget ${budget_inr} ${budget_scope}, ${msg.card.sources.length} sources${msg.checking ? ", checking" : ""}`);
+      renderTrip(msg.card, msg.status);
+      const { trip, days, sources } = msg.card;
+      log(`trip ${msg.status}: ${trip.destination || "-"}, ${trip.num_days} days, budget ${trip.budget_inr} ${trip.budget_scope}, activities ${days.map((d) => d.activities.length).join("/") || "-"}, ${sources.length} sources`);
     },
     latency: (msg) => log(`latency[${msg.turn_id}] asr ${msg.asr_ms} · llm ${msg.llm_ms} · tts ${msg.tts_ms} · total ${msg.total_ms} ms (+${msg.endpoint_ms} endpoint)`),
   };
@@ -165,9 +170,10 @@ function cleanup() {
   stream?.getTracks().forEach((t) => t.stop());
   if (ctx && ctx.state !== "closed") ctx.close();
   ws = undefined;
-  $("checking").hidden = true;
   setState("idle");
   setButton(false);
+  if (notice) $("state").textContent = notice;
+  notice = "";
 }
 
 $("call").onclick = () => {

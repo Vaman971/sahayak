@@ -67,8 +67,8 @@ class WebSocketClient:
                 msg = AgentTextMsg(turn_id=tid, text=text)
             case TurnLatency():
                 msg = LatencyMsg(**asdict(notice))
-            case PlanUpdated(card=card, checking=checking):
-                msg = PlanMsg(card=card, checking=checking)
+            case PlanUpdated(card=card, status=status):
+                msg = PlanMsg(card=card, status=status)
             case _:
                 assert_never(notice)
 
